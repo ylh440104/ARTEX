@@ -941,7 +941,7 @@ func (s *Server) Handler() http.Handler {
 	root := http.NewServeMux()
 	root.Handle("/api/", api)
 	root.Handle("/", s.webuiHandler())
-	return securityHeaders(root)
+	return recoverPanics(securityHeaders(root))
 }
 
 func securityHeaders(next http.Handler) http.Handler {
@@ -3939,7 +3939,7 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 }
 
 func writeErr(w http.ResponseWriter, code int, msg string) {
-	writeJSON(w, code, map[string]any{"error": msg})
+	writeJSON(w, code, map[string]any{"error": redactErr(msg)})
 }
 
 func atoiDefault(s string, d int) int {
