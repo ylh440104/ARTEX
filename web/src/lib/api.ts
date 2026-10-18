@@ -107,7 +107,7 @@ import type {
 } from "@/lib/types";
 
 function getToken(): string | null {
-  if (typeof window === "undefined") return null;
+if (typeof window === "undefined") return null;
   return localStorage.getItem("artex_token");
 }
 
@@ -187,11 +187,11 @@ function mockReport(_task?: string): string {
 }
 
 export function sseUrl(path: string): string {
-  const base =
-    process.env.NEXT_PUBLIC_SSE_BASE ??
-    (process.env.NODE_ENV !== "production" && typeof window !== "undefined"
-      ? `${window.location.protocol}//${window.location.hostname}:8787`
-      : "");
+  const override = process.env.NEXT_PUBLIC_SSE_BASE;
+  const devCrossOrigin =
+    process.env.NODE_ENV !== "production" && typeof window !== "undefined";
+  const base = override ?? (devCrossOrigin ? `${window.location.protocol}//${window.location.hostname}:8787` : "");
+  if (!devCrossOrigin && !override) return `${base}${path}`;
   const token = getToken();
   const sep = path.includes("?") ? "&" : "?";
   return token ? `${base}${path}${sep}token=${encodeURIComponent(token)}` : `${base}${path}`;

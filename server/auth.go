@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -112,7 +113,18 @@ func extractToken(r *http.Request) string {
 	if c, err := r.Cookie("artex_token"); err == nil && c.Value != "" {
 		return c.Value
 	}
-	return r.URL.Query().Get("token")
+	if isSSEPath(r.URL.Path) {
+		return r.URL.Query().Get("token")
+	}
+	return ""
+}
+
+func isSSEPath(p string) bool {
+	switch p {
+	case "/api/logs/stream", "/api/update/stream", "/api/exploration/activity/stream":
+		return true
+	}
+	return strings.HasSuffix(p, "/events") && strings.HasPrefix(p, "/api/side-questions/")
 }
 
 // requireAuth wraps h with JWT validation.
@@ -272,7 +284,14 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "请求格式错误")
 		return
 	}
+	lkey := s.loginLimit.key(r)
+	if wait := s.loginLimit.retryAfter(lkey); wait > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		writeErr(w, 429, fmt.Sprintf("尝试过于频繁，请在 %d 秒后重试", int(wait.Seconds())+1))
+		return
+	}
 	if req.Username != "ARTEX" {
+		s.loginLimit.fail(lkey)
 		writeErr(w, 401, "用户名或密码错误")
 		return
 	}
@@ -286,9 +305,11 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)); err != nil {
+		s.loginLimit.fail(lkey)
 		writeErr(w, 401, "用户名或密码错误")
 		return
 	}
+	s.loginLimit.succeed(lkey)
 	tok, err := signJWT(s.jwtKey)
 	if err != nil {
 		writeErr(w, 500, "token 生成失败")

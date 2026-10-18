@@ -74,8 +74,26 @@ func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) hook.Result {
 		_ = json.Unmarshal(ev.Input, &in)
 		cmd = in.Text
 	}
-	g.record(ev.ToolName, "allow", "", cmd)
-	return g.applyIntercept(ctx, ev)
+	res := g.applyIntercept(ctx, ev)
+	if res.Decision == "block" {
+		g.record(ev.ToolName, "block", res.Message, cmd)
+		return res
+	}
+	g.record(ev.ToolName, "allow", g.allowReason(ev), cmd)
+	return res
+}
+
+func (g *Guard) allowReason(ev hook.Event) string {
+	if g.interceptor == nil {
+		return "无拦截器·放行（该窗口期无规则可用）"
+	}
+	if !g.interceptor.IsToolEnabled(ev.ToolName) {
+		return "工具未启用拦截"
+	}
+	if _, matched := g.interceptor.Match(ev.ToolName, ev.Input); matched {
+		return "命中 allow 规则"
+	}
+	return "无规则命中·默认放行"
 }
 
 // applyIntercept evaluates user-configured intercept rules against the tool call.
