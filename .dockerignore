@@ -7,6 +7,14 @@ server/webui/dist
 data
 *.db
 transcripts
+config.json
+config.local.json
+jwt.key
+.env
+.env.*
+!.env.example
+*.pem
+*.key
 bench/kv
 bench/debug
 bench/__pycache__
