@@ -83,7 +83,7 @@ cd ARTEX
 git clone https://github.com/ylh440104/ARTEX.git
 cd ARTEX
 cp .env.example .env          # 填 POSTGRES_PASSWORD、可选 ANTHROPIC_API_KEY
-docker compose up -d          # 拉取 autumn27/artex 镜像 + postgres
+docker compose up -d          # 拉取 ylh440104/artex 镜像 + postgres
 # → http://localhost:8787
 ```
 
