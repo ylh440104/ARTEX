@@ -1,0 +1,25 @@
+# 跑分镜像：在普通镜像上加内置 Postgres 与 artex-bench。
+#
+# 平台要求「容器启动后自行开始解题」，所以这个镜像没有 Web 控制台这一步：
+# 入口脚本发现 BENCHMARK_BASE_URL 就直接起库、起服务、拉题、打靶、交 flag。
+#
+# 构建（CI 里先构建基础镜像再叠这一层）：
+#   docker build -f Dockerfile.bench --build-arg BASE=artex:bench-base -t artex-bench .
+ARG BASE=ylh440104/artex:latest
+FROM ${BASE}
+
+USER root
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        postgresql-15 postgresql-client-15 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY dist-bench/artex-bench /app/artex-bench
+COPY docker/bench-entrypoint.sh /usr/local/bin/bench-entrypoint
+RUN chmod +x /app/artex-bench /usr/local/bin/bench-entrypoint
+
+# 每题最多跑多久；平台超时前必须交卷。
+ENV BENCH_MAX_MINUTES=30
+
+ENTRYPOINT ["/usr/local/bin/bench-entrypoint"]
+CMD ["-addr", ":8787", "-proxy", ":8788"]
