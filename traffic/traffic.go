@@ -331,6 +331,12 @@ func (t *Traffic) targetAllowed(host string) error {
 	if ip := net.ParseIP(host); ip != nil && netguard.BlockedIP(ip) {
 		return fmt.Errorf("proxy refused %s: loopback / link-local / metadata are not valid targets", host)
 	}
+	// A target that resolves to this console (its own addresses or a network it
+	// sits on) turns the engagement into self-attack — the "fake DNS record"
+	// trick. Refuse it before the scope check, which may well contain the CIDR.
+	if netguard.IsSelfHost(host) {
+		return fmt.Errorf("proxy refused %s: it points back at this console", host)
+	}
 	fn := t.scopeFn.Load()
 	if fn == nil {
 		return nil

@@ -1,13 +1,13 @@
 package server
 
 import (
-	"github.com/ylh440104/ARTEX/netguard"
 	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"fmt"
+	"github.com/ylh440104/ARTEX/netguard"
 	"io"
 	"log"
 	"net/http"
@@ -18,9 +18,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ylh440104/ARTEX/db"
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/ylh440104/ARTEX/db"
 )
 
 // 本文件实现自定义工具执行器(docs/自定义工具设计.md)。system=false 的 tools 行按
@@ -405,7 +405,7 @@ func execPython(ctx context.Context, interp, key, code string, params map[string
 	// 自定义工具是 agent 自己创建的，必须与 worker 命令同一个身份、
 	// 同一套环境：否则它就是一条绕过沙箱、直接以 root 跑的后门。
 	applyCustomToolSandbox(c, sandboxUID, sandboxGID, sessionEnv)
-	for k, v := range params {                  // 标量参数镜像成 TOOL_<NAME>
+	for k, v := range params { // 标量参数镜像成 TOOL_<NAME>
 		if sv, ok := scalarStr(v); ok {
 			c.Env = append(c.Env, "TOOL_"+strings.ToUpper(k)+"="+sv)
 		}
@@ -452,6 +452,9 @@ func (s *Server) runHTTPTool(ctx context.Context, execRaw json.RawMessage, param
 	// scope 之外的目标拒绝；拨号层再挡一次环回 / 链路本地 / 云元数据。
 	if tc != nil && len(tc.AllowHosts) > 0 && !actool.HostAllowed(rawURL, tc.AllowHosts) {
 		return actool.Errorf("[artex] refused: " + rawURL + " is outside this task's scope"), nil
+	}
+	if u, err := url.Parse(rawURL); err == nil && netguard.IsSelfHost(u.Hostname()) {
+		return actool.Errorf("[artex] refused: " + rawURL + " points back at this console"), nil
 	}
 	client := &http.Client{
 		Timeout:   timeoutOr(spec.TimeoutMs, 30000),
