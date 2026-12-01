@@ -1,0 +1,41 @@
+# 可选：宿主机级出站白名单（egress-guard）
+#
+# 用法：
+#   docker compose -f docker-compose.secure.yml -f docker-compose.egress-guard.yml up -d
+#
+# 它做三件事，都在宿主机命名空间里：
+#   1. 用 dnsmasq 接管 artex/executor 的 DNS；
+#   2. 解析到 scope 内域名（lists/scope-domains.txt、base-domains.txt）的 IP 自动放行；
+#   3. 在 DOCKER-USER 链上把其余出站流量挡住并打日志。
+#
+# 注意：这是**最容易把服务弄断**的一层。EGRESS_MODE 默认 monitor（只记录不拦），
+# 先用 report.sh 校准清单，确认没有误拦，再改成 enforce。
+services:
+  egress-guard:
+    build: ./egress-guard
+    network_mode: host
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_RAW]
+    environment:
+      ARTEX_SUBNET: 172.31.250.0/24
+      ARTEX_GATEWAY: 172.31.250.1
+      EGRESS_MODE: ${EGRESS_MODE:-monitor}
+    volumes:
+      - ./egress-guard/lists:/etc/egress-guard:ro
+      - ./egress-guard/logs:/var/log/egress-guard
+    restart: unless-stopped
+
+  # 让工具侧走 guard 的解析器；guard 挂了就没有 DNS，这是有意的 fail-closed。
+  artex:
+    dns:
+      - 172.31.250.1
+  executor:
+    dns:
+      - 172.31.250.1
+
+networks:
+  egress:
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24
+          gateway: 172.31.250.1

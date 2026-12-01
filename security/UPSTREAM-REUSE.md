@@ -17,6 +17,15 @@
 - `sandbox/`（上游 docker-per-task 沙箱）没有搬：它耦合 db、config 与 worker 装配，属于需要适配的移植，不是照搬。
 - `intercept/argv*.go` 系列没有搬：依赖上游 intercept 的内部结构，本站版本不同；规则层面的能力已由 `hardening/intercept-rules.sql` 覆盖。
 
+## 接成可选覆盖层
+
+| 覆盖文件 | 作用 | 启用方式 |
+|---|---|---|
+| `docker-compose.egress-guard.yml` | 宿主机 DNS+iptables 出站白名单（sidecar），默认 `monitor` 只记录 | `docker compose -f docker-compose.secure.yml -f docker-compose.egress-guard.yml up -d` |
+| `docker-compose.hardening.yml` | 把 27 条第三方代码审批规则灌进 `intercept_rules` | `docker compose -f docker-compose.secure.yml -f docker-compose.hardening.yml run --rm hardening-init` |
+
+两者都不改变 `docker-compose.secure.yml` 的默认行为。egress-guard 要先 `report.sh` 校准清单，确认无误拦再把 `EGRESS_MODE` 改成 `enforce`；它先装 blanket deny，配置出错时容器会失去出站（除 DNS），这是有意的 fail-closed。
+
 ## 验证
 
 ```

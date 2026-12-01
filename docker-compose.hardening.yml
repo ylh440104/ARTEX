@@ -1,0 +1,24 @@
+# 可选：把 hardening/intercept-rules.sql 灌进拦截规则表
+#
+# 用法（一次性）：
+#   docker compose -f docker-compose.secure.yml -f docker-compose.hardening.yml run --rm hardening-init
+#
+# 灌完之后重启 artex（或等规则缓存失效），27 条“第三方代码获取需审批”的规则即生效。
+# 规则是幂等的：重复执行会先删掉 [hardening] 前缀的旧行再插入。
+services:
+  hardening-init:
+    image: postgres:16-alpine
+    depends_on:
+      - postgres
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - ./hardening:/hardening:ro
+    networks:
+      - data
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        psql -h postgres -U ${POSTGRES_USER:-artex} -d ${POSTGRES_DB:-artex}
+        -v ON_ERROR_STOP=1 -f /hardening/intercept-rules.sql
+    restart: "no"
