@@ -42,6 +42,15 @@
 未继承的三个技能依赖我们未部署的服务或二进制：`bbot-recon`（需要 bbot）、`ghidra`（需要 Ghidra sidecar）、`rea`（需要 rea MCP）。
 
 
+## llmpool 升级（非新增包）
+
+`llmpool` 本来就在本仓库并且已经接入 `server/llmpool.go`；这轮是把 `pool.go`、`health.go` 换成上游版本，并补上它的三个测试：
+
+- `Registry.RecordCall(ctx, id, stream, committed, err)`：把“流已经吐出部分内容才断”和“硬失败（401/429/超时）”分开，前者不摘除节点，避免跑分中途因为一次半截流就把可用模型踢掉。
+- 冷却策略按 tripped 次数增长，而不是固定惩罚。
+- 成员结构 `Member` 字段与我们的调用方完全一致，属于无接口变更的替换。
+
+
 ## 验证
 
 ```
