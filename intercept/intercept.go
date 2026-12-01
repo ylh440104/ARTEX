@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -686,4 +687,38 @@ func (i *Interceptor) Decide(pendingID int64, allowed bool) error {
 	}
 	i.pending.resolve(pendingID, allowed)
 	return nil
+}
+
+// SetRulesForTest installs rules without a database and seeds the enabled-tool
+// set with the defaults. Test seam only: production always loads from the DB.
+func (i *Interceptor) SetRulesForTest(rules []db.InterceptRule) {
+	out := make([]compiledRule, 0, len(rules))
+	for _, r := range rules {
+		if !r.Enabled {
+			continue
+		}
+		cr := compiledRule{InterceptRule: r}
+		if r.MatchType == "regex" {
+			re, err := regexp.Compile(r.Pattern)
+			if err != nil {
+				panic("SetRulesForTest: bad pattern " + r.Pattern)
+			}
+			cr.re = re
+		}
+		out = append(out, cr)
+	}
+	sort.SliceStable(out, func(a, b int) bool {
+		if out[a].Priority != out[b].Priority {
+			return out[a].Priority > out[b].Priority
+		}
+		return out[a].ID < out[b].ID
+	})
+	tools := make(map[string]bool, len(defaultEnabledTools))
+	for _, n := range defaultEnabledTools {
+		tools[n] = true
+	}
+	i.mu.Lock()
+	i.cached = out
+	i.enabledTools = tools
+	i.mu.Unlock()
 }
