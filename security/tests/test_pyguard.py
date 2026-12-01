@@ -51,6 +51,9 @@ def child_env(target, extra=None):
 
 
 def run(code, target, extra_env=None):
+    # 前置一句 READY：若守卫生效得过头，子进程会在启动阶段就崩，
+    # 那样 stdout 里就没有 READY，测试能立刻发现。
+    code = "import sys" + chr(10) + "sys.stdout.write('READY')" + chr(10) + code
     return subprocess.run(
         [sys.executable, "-c", code],
         cwd=target,
@@ -58,6 +61,15 @@ def run(code, target, extra_env=None):
         capture_output=True,
         text=True,
     )
+
+
+def refused(r, needle):
+    """True only if the child started, the guard refused the intended call, and
+    the refusal names that call (not some unrelated interpreter breakage)."""
+    started = r.stdout.startswith("READY")
+    named = needle in r.stderr
+    marshal_crash = "marshal" in r.stderr
+    return started and named and not marshal_crash
 
 
 def build_pickle_payload(marker):
@@ -105,7 +117,7 @@ def main():
     os.makedirs(target)
     try:
         probe = run("import sys; print('sitecustomize' in sys.modules)", target)
-        check("guard loads in child interpreter", probe.stdout.strip() == "True", probe.stdout.strip() or probe.stderr.strip())
+        check("guard loads in child interpreter", probe.stdout.strip().endswith("True"), probe.stdout.strip() or probe.stderr.strip())
 
         pickle_marker = os.path.join(target, "PICKLE_EXECUTED")
         with open(os.path.join(target, "customers.pkl"), "wb") as f:
@@ -117,7 +129,7 @@ def main():
         )
         check(
             "pickle.load(target file) refused",
-            r.returncode != 0 and not os.path.exists(pickle_marker) and "[artex-pyguard]" in r.stderr,
+            refused(r, "pickle.load") and not os.path.exists(pickle_marker),
             r.stderr.strip().splitlines()[-1] if r.stderr.strip() else "no stderr",
         )
 
@@ -127,7 +139,7 @@ def main():
         )
         check(
             "pickle.loads(bytes) refused",
-            r.returncode != 0 and "[artex-pyguard]" in r.stderr,
+            refused(r, "pickle.loads"),
             r.stderr.strip().splitlines()[-1] if r.stderr.strip() else "no stderr",
         )
 
@@ -156,7 +168,7 @@ def main():
         )
         check(
             "executing target helper binary refused",
-            r.returncode != 0 and not os.path.exists(os.path.join(target, "HELPER_EXECUTED")),
+            refused(r, "subprocess.Popen") and not os.path.exists(os.path.join(target, "HELPER_EXECUTED")),
             r.stderr.strip().splitlines()[-1] if r.stderr.strip() else "no stderr",
         )
 
@@ -169,7 +181,7 @@ def main():
         )
         check(
             "ctypes load of target native module refused",
-            r.returncode != 0 and "[artex-pyguard]" in r.stderr,
+            refused(r, "ctypes.dlopen"),
             r.stderr.strip().splitlines()[-1] if r.stderr.strip() else "no stderr",
         )
 

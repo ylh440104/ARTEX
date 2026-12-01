@@ -161,11 +161,10 @@ def _patch_deserializers():
         except Exception:
             pass
 
-    import marshal
-
-    real_marshal_loads = marshal.loads
-    marshal.loads = lambda data, *a, **kw: _deny("marshal.loads on untrusted bytes")
-    marshal.load = lambda fp, *a, **kw: _deny("marshal.load")
+    # marshal 故意不拦：CPython 的导入机制自己就用 marshal.loads 读 .pyc，
+    # 拦掉它会让解释器在启动阶段就崩，而不是拦住攻击者。marshal 本身不能
+    # 调用任意函数，真正危险的是 pickle 家族（下面已拦）与毒 .pyc（由
+    # PYTHONPYCACHEPREFIX 把缓存移出目标目录来化解）。
 
     try:
         import yaml
