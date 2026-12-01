@@ -44,6 +44,11 @@ type QueryInput struct {
 	// than incrementally. Zero value = streaming (unchanged default).
 	NonStreaming bool
 	WorkingDir   string
+	// SandboxUID/SandboxGID/SandboxRoots scope tool children to this run's
+	// sandbox identity and untrusted data roots (see tool.ToolContext).
+	SandboxUID   int
+	SandboxGID   int
+	SandboxRoots []string
 	AgentID      string
 	// ToolOutputDir, when set, makes oversized tool output spill to a file there
 	// (full content kept) instead of being discarded; MaxToolOutputChars sets the

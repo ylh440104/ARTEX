@@ -147,7 +147,7 @@ func runWithRipgrep(rg string, r ripgrepReq, tc *ToolContext) (Result, bool) {
 
 	cmd := exec.Command(rg, args...)
 	cmd.Dir = dir
-	applySandbox(cmd, nil)
+	applySandbox(cmd, nil, nil)
 	out, err := cmd.Output()
 	if err != nil {
 		var ee *exec.ExitError

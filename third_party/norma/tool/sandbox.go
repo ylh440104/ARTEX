@@ -135,10 +135,16 @@ func sandboxAllowedKey(key string) bool {
 	return false
 }
 
-// sandboxEnv builds the child environment: allowlisted parent values, hardened
-// defaults, then the caller-supplied session environment (minus anything that
-// would reopen an injection path).
+// sandboxEnv builds the child environment from the process-level configuration.
 func sandboxEnv(extra []string) []string {
+	return sandboxEnvFor(extra, 0, 0, nil)
+}
+
+// sandboxEnvFor builds the child environment: allowlisted parent values,
+// hardened defaults, then the caller-supplied session environment (minus
+// anything that would reopen an injection path). uid/gid/roots override the
+// process-level defaults when the caller scopes them per task.
+func sandboxEnvFor(extra []string, uid, gid int, roots []string) []string {
 	home := os.Getenv(envSandboxHome)
 	if home == "" {
 		home = "/tmp"
@@ -215,7 +221,9 @@ func sandboxEnv(extra []string) []string {
 		add("PYTHONPATH", "/opt/artex/pyguard")
 	}
 
-	roots := SandboxUntrustedRoots()
+	if len(roots) == 0 {
+		roots = SandboxUntrustedRoots()
+	}
 	if len(roots) > 0 {
 		add("ARTEX_UNTRUSTED_ROOTS", strings.Join(roots, ":"))
 	}
@@ -235,12 +243,19 @@ func sandboxEnv(extra []string) []string {
 
 // applySandbox attaches the sandboxed environment and credentials to a child
 // process. Safe to call unconditionally: it is a no-op when disabled.
-func applySandbox(cmd *exec.Cmd, extra []string) {
+// Per-session overrides (tc.SandboxUID/SandboxRoots) win over process defaults.
+func applySandbox(cmd *exec.Cmd, tc *ToolContext, extra []string) {
 	if cmd == nil || !SandboxEnabled() {
 		return
 	}
-	cmd.Env = sandboxEnv(extra)
-	applySandboxCredential(cmd)
+	uid, gid := 0, 0
+	var roots []string
+	if tc != nil {
+		uid, gid = tc.SandboxUID, tc.SandboxGID
+		roots = tc.SandboxRoots
+	}
+	cmd.Env = sandboxEnvFor(extra, uid, gid, roots)
+	applySandboxCredential(cmd, uid, gid)
 }
 
 func sandboxUID() (uint32, uint32, bool) {

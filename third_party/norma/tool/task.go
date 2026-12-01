@@ -233,7 +233,7 @@ func (m *Manager) Spawn(spec SpawnSpec) (*Task, error) {
 	if env := withEnv(spec.Env); env != nil {
 		cmd.Env = env
 	}
-	applySandbox(cmd, spec.Env)
+	applySandbox(cmd, nil, spec.Env)
 	cmd.Stdout = f
 	cmd.Stderr = f
 	setDetached(cmd)

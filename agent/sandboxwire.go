@@ -1,0 +1,101 @@
+package agent
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/ylh440104/ARTEX/db"
+	"github.com/ylh440104/ARTEX/sandbox"
+)
+
+// taskSandbox prepares the task workspace and returns the identity and untrusted
+// roots that must be attached to every agent session of that task.
+//
+// The workspace is chowned to a uid derived from the task id and made 0700, so a
+// target that manages to run code as that uid can neither read another task's
+// captured evidence nor write into it. Roots are scoped to the task directory
+// rather than the whole tasks tree for the same reason.
+func taskSandbox(workDir string, taskID int64) (uid, gid int, roots []string, err error) {
+	if !sandbox.Enabled() || taskID <= 0 || workDir == "" {
+		return 0, 0, nil, nil
+	}
+	uid, gid = sandbox.UIDForTask(taskID)
+	taskDir := filepath.Join(workDir, "tasks", strconv.FormatInt(taskID, 10))
+	if err = sandbox.PrepareTaskDir(taskDir, uid, gid); err != nil {
+		return 0, 0, nil, err
+	}
+	return uid, gid, []string{taskDir}, nil
+}
+
+// taskEgressAllowlist turns the task's scope rows into iptables destinations.
+// IP and CIDR rows pass through; hostnames are resolved once, because the kernel
+// rule set is address-based. Unresolvable names are skipped rather than widening
+// the policy to "anything".
+func taskEgressAllowlist(as *db.AssetStore, taskID int64) []string {
+	if as == nil || taskID <= 0 {
+		return nil
+	}
+	rows, err := as.ListTaskScopeWithSources(taskID)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	seen := make(map[string]bool, len(rows))
+	add := func(v string) {
+		v = strings.TrimSpace(v)
+		if v == "" || seen[v] {
+			return
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	for _, r := range rows {
+		switch r.Kind {
+		case "ip":
+			add(r.Value)
+		case "cidr":
+			if r.Net != "" {
+				add(r.Net)
+			} else {
+				add(r.Value)
+			}
+		case "root_domain", "subdomain", "domain":
+			host := r.Domain
+			if host == "" {
+				host = r.Value
+			}
+			if host == "" {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			ips, _ := net.DefaultResolver.LookupHost(ctx, host)
+			cancel()
+			for _, ip := range ips {
+				add(ip)
+			}
+		}
+	}
+	return out
+}
+
+// ensureTaskEgress installs the per-task outbound allowlist. A task with no
+// resolvable scope keeps unrestricted egress (there would be nothing to allow);
+// the call is idempotent so every run can re-assert the policy.
+func ensureTaskEgress(as *db.AssetStore, taskID int64, uid int) {
+	if !sandbox.Enabled() || uid <= 0 {
+		return
+	}
+	allow := taskEgressAllowlist(as, taskID)
+	if len(allow) == 0 {
+		return
+	}
+	if err := sandbox.ApplyEgress(uid, allow); err != nil {
+		fmt.Fprintf(os.Stderr, "[sandbox] task %d egress policy not applied: %v\n", taskID, err)
+	}
+}

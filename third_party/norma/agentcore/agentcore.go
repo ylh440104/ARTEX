@@ -155,6 +155,12 @@ type Options struct {
 	Temperature    *float64
 	MaxConcurrency int
 	WorkingDir     string
+	// SandboxUID/SandboxGID/SandboxRoots scope tool children to this session's
+	// sandbox identity and untrusted data roots (see tool.ToolContext). Zero
+	// values fall back to the process-level AGENT_SANDBOX_* configuration.
+	SandboxUID   int
+	SandboxGID   int
+	SandboxRoots []string
 
 	// ToolOutputDir, when set, makes oversized tool output spill to a file there
 	// (full content preserved) and the tool return a head + pointer instead of
@@ -497,6 +503,9 @@ func (s *Session) Prompt(ctx context.Context, input string) iter.Seq2[harness.Ev
 		Settlement:         s.opts.Settlement,
 		MaxConcurrency:     s.opts.MaxConcurrency,
 		WorkingDir:         s.opts.WorkingDir,
+		SandboxUID:         s.opts.SandboxUID,
+		SandboxGID:         s.opts.SandboxGID,
+		SandboxRoots:       s.opts.SandboxRoots,
 		Todos:              s.opts.Todos,
 		ToolOutputDir:      s.opts.ToolOutputDir,
 		MaxToolOutputChars: s.opts.MaxToolOutputChars,

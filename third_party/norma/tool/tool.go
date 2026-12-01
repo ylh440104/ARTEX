@@ -42,6 +42,16 @@ type ToolContext struct {
 	// unchanged. Used e.g. to route child-command HTTP through a proxy + trust a
 	// CA, without affecting the agent's own process.
 	Env []string
+	// SandboxUID/SandboxGID, when non-zero, override the sandbox identity for
+	// children of this session. ARTEX allocates one uid per task so a target that
+	// manages to run code cannot touch another task's workspace, and so egress
+	// rules can be scoped per task (iptables owner match).
+	SandboxUID int
+	SandboxGID int
+	// SandboxRoots lists the directories holding target-controlled data for this
+	// session. Interpreters refuse to deserialize or execute anything beneath
+	// them. Empty falls back to AGENT_SANDBOX_UNTRUSTED_ROOTS.
+	SandboxRoots []string
 }
 
 func (tc *ToolContext) progress(msg string) {

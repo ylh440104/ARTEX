@@ -166,7 +166,7 @@ func runBashSync(ctx context.Context, tc *ToolContext, command string, timeout t
 			cmd.Env = env
 		}
 	}
-	applySandbox(cmd, sessionEnv)
+	applySandbox(cmd, tc, sessionEnv)
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
