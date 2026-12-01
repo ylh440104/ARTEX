@@ -88,20 +88,35 @@ func taskEgressAllowlist(as *db.AssetStore, taskID int64) []string {
 // ensureTaskEgress installs the per-task outbound allowlist. A task with no
 // resolvable scope keeps unrestricted egress (there would be nothing to allow);
 // the call is idempotent so every run can re-assert the policy.
+// taskAllowHosts is what WebFetch and the proxy are allowed to reach. A task
+// with no resolvable scope gets a sentinel that matches nothing, so retries and
+// re-assignments cannot fall back to "no restriction".
+func taskAllowHosts(as *db.AssetStore, taskID int64) []string {
+	hosts := taskScopeHosts(as, taskID)
+	if len(hosts) == 0 {
+		return []string{scope.DenyAll}
+	}
+	return hosts
+}
+
 func ensureTaskEgress(as *db.AssetStore, taskID int64, uid int) {
 	if !sandbox.Enabled() {
 		return
 	}
 	// The recording proxy dials as the server process, so it needs the same
 	// scope the worker is confined to; register before anything else.
-	if hosts := taskScopeHosts(as, taskID); len(hosts) > 0 {
-		scope.Register(taskID, append(hosts, taskEgressAllowlist(as, taskID)...))
-	}
+	hosts := taskAllowHosts(as, taskID)
+	allow := taskEgressAllowlist(as, taskID)
+	scope.Register(taskID, append(append([]string{}, hosts...), allow...))
 	if uid <= 0 {
 		return
 	}
-	allow := taskEgressAllowlist(as, taskID)
 	if len(allow) == 0 {
+		// No resolvable scope: install a deny-all policy for this uid rather than
+		// leaving the sandbox with unrestricted egress.
+		if err := sandbox.ApplyEgress(uid, nil); err != nil {
+			fmt.Fprintf(os.Stderr, "[sandbox] task %d deny-all egress not applied: %v\n", taskID, err)
+		}
 		return
 	}
 	if err := sandbox.ApplyEgress(uid, allow); err != nil {

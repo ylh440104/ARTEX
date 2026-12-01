@@ -15,6 +15,11 @@ import (
 	"time"
 )
 
+// DenyAll is the pattern used when a task has no resolvable scope. It never
+// matches a real host, so a pentest task without scope cannot reach anything:
+// failing closed is the only safe default for an autonomous attacker.
+const DenyAll = "artex.invalid"
+
 // entryTTL drops registrations from tasks that stopped reporting. Workers
 // re-register on every run, so a live task keeps refreshing its entry.
 const entryTTL = 10 * time.Minute
