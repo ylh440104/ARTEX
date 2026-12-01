@@ -1,0 +1,105 @@
+name: image-tar
+
+# 产出可直接 `docker load` 的镜像包（docker save | gzip），不走任何服务器本地构建。
+# 手动触发选架构；打 v* tag 时顺带把包挂到 Release 上。
+
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: "目标架构 (amd64 / arm64)"
+        required: true
+        default: amd64
+        type: choice
+        options: [amd64, arm64]
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  tar:
+    name: image tar (${{ inputs.arch || 'amd64' }})
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: build frontend
+        working-directory: web
+        run: |
+          npm ci
+          npm run build:static
+
+      - name: embed frontend
+        run: |
+          mkdir -p server/webui/dist
+          rm -rf server/webui/dist/*
+          cp -r web/out/. server/webui/dist/
+
+      - name: build binary
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: ${{ inputs.arch || 'amd64' }}
+        run: |
+          mkdir -p dist/${GOARCH}
+          go build -tags embedui -trimpath -ldflags "-s -w" -o dist/${GOARCH}/artex ./cmd/artex
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: build image (load into the runner)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/${{ inputs.arch || 'amd64' }}
+          load: true
+          tags: ylh440104/artex:${{ github.ref_name }}
+
+      - name: security smoke inside the built image
+        run: |
+          set -eux
+          IMG=ylh440104/artex:${{ github.ref_name }}
+          # the implant indicator must be absent from the shipped binary
+          test "$(docker run --rm --entrypoint /bin/sh "$IMG" -c 'grep -ac verifyCaptcha /app/artex || true' | tr -d '\n')" = "0"
+          docker run --rm --entrypoint /bin/sh "$IMG" -c 'test -f /opt/artex/pyguard/sitecustomize.py'
+          docker run --rm --entrypoint /bin/sh "$IMG" -c 'id sandbox >/dev/null'
+          docker run --rm --entrypoint /bin/sh "$IMG" -c 'test -x /usr/bin/git && test -x /usr/local/bin/pip3'
+          docker image inspect "$IMG" --format '{{json .Config.Env}}' | grep -q 'AGENT_SANDBOX=1'
+
+      - name: save image
+        run: |
+          set -eux
+          ARCH=${{ inputs.arch || 'amd64' }}
+          OUT=artex-image-${ARCH}-${{ github.ref_name }}.tar.gz
+          docker save ylh440104/artex:${{ github.ref_name }} | gzip -9 > "$OUT"
+          ls -lh "$OUT"
+          sha256sum "$OUT" | tee "$OUT.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: artex-image-${{ inputs.arch || 'amd64' }}-${{ github.ref_name }}
+          path: |
+            artex-image-*.tar.gz
+            artex-image-*.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artex-image-*.tar.gz
+            artex-image-*.sha256
+          fail_on_unmatched_files: false
