@@ -94,9 +94,11 @@ print("stdin_target=" + a["target"])
 print("env_target=" + os.environ.get("TOOL_TARGET",""))
 print("port=" + str(a["port"]))
 `
-	out, err := execPython(context.Background(), interp, "test", code,
+	// 这个用例验证的是脚本运行管道本身，不是沙箱，所以显式退出沙箱身份。
+t.Setenv("ARTEX_CUSTOM_TOOL_ROOT", "1")
+out, err := execPython(context.Background(), interp, "test", code,
 		map[string]any{"target": "example.com", "port": float64(8080)},
-		t.TempDir(), nil, 10*time.Second)
+		t.TempDir(), nil, 0, 0, 10*time.Second)
 	if err != nil {
 		t.Fatalf("execPython error: %v", err)
 	}

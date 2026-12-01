@@ -366,7 +366,11 @@ func (s *Server) runScriptTool(ctx context.Context, key string, execRaw json.Raw
 		}
 		sessionEnv = tc.Env
 	}
-	body, err := execPython(ctx, interp, key, spec.Code, params, workDir, sessionEnv, timeoutOr(spec.TimeoutMs, 120000))
+	sandboxUID, sandboxGID := 0, 0
+	if tc != nil {
+		sandboxUID, sandboxGID = tc.SandboxUID, tc.SandboxGID
+	}
+	body, err := execPython(ctx, interp, key, spec.Code, params, workDir, sessionEnv, sandboxUID, sandboxGID, timeoutOr(spec.TimeoutMs, 120000))
 	if err != nil {
 		return actool.Errorf(err.Error()), nil
 	}
@@ -376,7 +380,7 @@ func (s *Server) runScriptTool(ctx context.Context, key string, execRaw json.Raw
 // execPython writes the code to a temp .py under workDir/.tools, runs it via interp
 // with the params JSON on stdin + scalar params mirrored to TOOL_<NAME> env, and
 // returns combined stdout+stderr (with a timeout/exit note). Standalone + testable.
-func execPython(ctx context.Context, interp, key, code string, params map[string]any, workDir string, sessionEnv []string, timeout time.Duration) (string, error) {
+func execPython(ctx context.Context, interp, key, code string, params map[string]any, workDir string, sessionEnv []string, sandboxUID, sandboxGID int, timeout time.Duration) (string, error) {
 	toolsDir := filepath.Join(workDir, ".tools")
 	if err := os.MkdirAll(toolsDir, 0o755); err != nil {
 		return "", err
@@ -397,7 +401,9 @@ func execPython(ctx context.Context, interp, key, code string, params map[string
 	defer cancel()
 	c := exec.CommandContext(runCtx, interp, tmp)
 	c.Dir = workDir
-	c.Env = append(os.Environ(), sessionEnv...) // 会话代理 env
+	// 自定义工具是 agent 自己创建的，必须与 worker 命令同一个身份、
+	// 同一套环境：否则它就是一条绕过沙箱、直接以 root 跑的后门。
+	applyCustomToolSandbox(c, sandboxUID, sandboxGID, sessionEnv)
 	for k, v := range params {                  // 标量参数镜像成 TOOL_<NAME>
 		if sv, ok := scalarStr(v); ok {
 			c.Env = append(c.Env, "TOOL_"+strings.ToUpper(k)+"="+sv)

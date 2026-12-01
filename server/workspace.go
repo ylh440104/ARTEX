@@ -34,7 +34,42 @@ func (s *Server) wsResolve(rel string) (string, bool) {
 	if abs != base && !strings.HasPrefix(abs, base+string(os.PathSeparator)) {
 		return "", false
 	}
+	// 词法检查只能挡住 "../"。工作区里的符号链接（agent 创建的、或目标产物带来的）
+	// 会让 os.ReadFile / os.Create 跟到工作区之外 —— 读得到 /app/jwt.key，写得到 /app/artex。
+	// 所以把已存在的部分真实解析后再比一次。
+	realBase, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		realBase = base
+	}
+	realAbs, err := resolveExisting(abs)
+	if err != nil {
+		return "", false
+	}
+	if realAbs != realBase && !strings.HasPrefix(realAbs, realBase+string(os.PathSeparator)) {
+		return "", false
+	}
 	return abs, true
+}
+
+// resolveExisting resolves symlinks for the longest existing prefix of p and
+// re-appends the not-yet-existing tail, so a write to a new file is checked
+// through its parent directory.
+func resolveExisting(p string) (string, error) {
+	if resolved, err := filepath.EvalSymlinks(p); err == nil {
+		return resolved, nil
+	} else if !os.IsNotExist(err) {
+		return "", err
+	}
+	dir, name := filepath.Split(filepath.Clean(p))
+	dir = filepath.Clean(dir)
+	if dir == string(filepath.Separator) || dir == "." {
+		return filepath.Join(dir, name), nil
+	}
+	resolvedDir, err := resolveExisting(dir)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(resolvedDir, name), nil
 }
 
 // wsRel renders an absolute path back as a workspace-relative path (forward slashes).
