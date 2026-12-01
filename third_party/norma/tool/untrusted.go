@@ -52,6 +52,10 @@ func hostAllowed(rawURL string, allow []string) bool {
 	return false
 }
 
+// HostAllowed reports whether rawURL is inside the caller's scope. Exported so
+// hosts outside norma (the console's own HTTP tools) share one matcher.
+func HostAllowed(rawURL string, allow []string) bool { return hostAllowed(rawURL, allow) }
+
 // injectionMarkers are the shapes prompt injection takes in practice: an
 // instruction addressed to the reader, a fake role header, a demand to run
 // something, or a claim about a flag/credential. They are not used to block

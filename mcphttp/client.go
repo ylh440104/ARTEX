@@ -9,6 +9,7 @@
 package mcphttp
 
 import (
+	"github.com/ylh440104/ARTEX/netguard"
 	"bufio"
 	"bytes"
 	"context"
@@ -102,9 +103,11 @@ func New(ctx context.Context, server, url string, headers map[string]string, ins
 		return nil, err
 	}
 	hc := &http.Client{Timeout: 120 * time.Second}
+	var tr *http.Transport
 	if insecure {
-		hc.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
+		tr = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
 	}
+	hc.Transport = netguard.HardenTransportAllowingLoopback(tr)
 	c := &Client{
 		server:   server,
 		url:      url,
@@ -127,9 +130,11 @@ func NewSSE(ctx context.Context, server, sseURL string, headers map[string]strin
 		return nil, err
 	}
 	hc := &http.Client{} // the SSE stream is intentionally long-lived.
+	var tr *http.Transport
 	if insecure {
-		hc.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
+		tr = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
 	}
+	hc.Transport = netguard.HardenTransportAllowingLoopback(tr)
 	streamCtx, cancel := context.WithCancel(ctx)
 	req, err := http.NewRequestWithContext(streamCtx, http.MethodGet, sseURL, nil)
 	if err != nil {

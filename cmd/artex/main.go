@@ -114,9 +114,15 @@ func run() int {
 	log.Printf("[config] skill 目录: %s", skillDir)
 	srv := server.New(ctx, mgr, skillDir, *dataDir, config.BaseDir())
 	httpSrv := &http.Server{
-		Addr:              *addr,
-		Handler:           srv.Handler(),
+		Addr:    *addr,
+		Handler: srv.Handler(),
+		// 头部 10s：挡住慢速头部攻击。正文给 15 分钟：任务归档/技能包可以很大，
+		// 但总得有个上限，否则一条半死不活的连接会一直占着 goroutine。
+		// 写超时保持 0：SSE 日志流与任务事件流是长连接，不能被打断。
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       15 * time.Minute,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    1 << 20,
 	}
 
 	go func() {

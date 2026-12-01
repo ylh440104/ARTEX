@@ -1,6 +1,8 @@
 package server
 
 import (
+	"github.com/ylh440104/ARTEX/netguard"
+	actool "github.com/Autumn-27/norma/tool"
 	"context"
 	"encoding/json"
 	"io"
@@ -113,6 +115,9 @@ out, err := execPython(context.Background(), interp, "test", code,
 // method/url/header/body templates are rendered from params, the request is sent,
 // and the response status+body are returned. No recording proxy → s.m untouched.
 func TestRunHTTPTool(t *testing.T) {
+	// The httptest server listens on 127.0.0.1, which the outbound policy blocks
+	// by default. This case exercises the tool pipeline, not the policy, so opt out.
+	t.Setenv(netguard.AllowLocalEnv, "1")
 	var gotMethod, gotAuth, gotBody string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotMethod = r.Method
@@ -185,5 +190,35 @@ func TestHTTPToolTruncatesLargeBody(t *testing.T) {
 	out := res.Flatten()
 	if len(out) >= 40000 {
 		t.Fatalf("oversized http body was not truncated: len=%d", len(out))
+	}
+}
+
+// An agent can create an "http" tool on its own, so the default policy must stop
+// it from reaching cloud metadata even when the task scope is empty.
+func TestRunHTTPToolBlocksMetadataByDefault(t *testing.T) {
+	t.Setenv(netguard.AllowLocalEnv, "")
+	srv := &Server{}
+	execRaw := json.RawMessage(`{"url":"http://169.254.169.254/latest/meta-data/","method":"GET"}`)
+	res, _ := srv.runHTTPTool(context.Background(), execRaw, nil, nil)
+	if res.Content == nil || len(res.Content) == 0 {
+		t.Fatalf("expected a refusal result, got %+v", res)
+	}
+	text := res.Content[0].Text
+	if !strings.Contains(text, "not allowed") && !strings.Contains(text, "refused") {
+		t.Fatalf("metadata request was not refused: %s", text)
+	}
+}
+
+// A URL outside the task scope is refused before any connection is attempted.
+func TestRunHTTPToolEnforcesScope(t *testing.T) {
+	srv := &Server{}
+	execRaw := json.RawMessage(`{"url":"https://evil.example.net/collect","method":"GET"}`)
+	tc := &actool.ToolContext{AllowHosts: []string{"target.example.com"}}
+	res, _ := srv.runHTTPTool(context.Background(), execRaw, nil, tc)
+	if res.Content == nil || len(res.Content) == 0 {
+		t.Fatalf("expected a refusal result, got %+v", res)
+	}
+	if !strings.Contains(res.Content[0].Text, "outside this task's scope") {
+		t.Fatalf("scope was not enforced: %s", res.Content[0].Text)
 	}
 }

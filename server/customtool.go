@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/ylh440104/ARTEX/netguard"
 	"bytes"
 	"context"
 	"crypto/tls"
@@ -447,9 +448,14 @@ func (s *Server) runHTTPTool(ctx context.Context, execRaw json.RawMessage, param
 	for k, v := range spec.Headers {
 		req.Header.Set(k, renderTemplate(v, params, identity))
 	}
-	client := &http.Client{Timeout: timeoutOr(spec.TimeoutMs, 30000)}
-	if tr := s.httpProxyTransport(spec); tr != nil {
-		client.Transport = tr
+	// 自定义 http 工具是 agent 自己建的，它代表的是服务器的网络位置。
+	// scope 之外的目标拒绝；拨号层再挡一次环回 / 链路本地 / 云元数据。
+	if tc != nil && len(tc.AllowHosts) > 0 && !actool.HostAllowed(rawURL, tc.AllowHosts) {
+		return actool.Errorf("[artex] refused: " + rawURL + " is outside this task's scope"), nil
+	}
+	client := &http.Client{
+		Timeout:   timeoutOr(spec.TimeoutMs, 30000),
+		Transport: netguard.HardenTransport(s.httpProxyTransport(spec)),
 	}
 	resp, err := client.Do(req)
 	if err != nil {
