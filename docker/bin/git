@@ -1,0 +1,33 @@
+#!/bin/sh
+# git 包装器：目标仓库可以用 .gitattributes 选择 filter driver，而 filter 的
+# 命令来自仓库自己的 .git/config。git 没有"全局禁用 filter"的开关，Config
+# 也无法覆盖未知 driver 名，所以这里在会物化工作区的子命令执行前，把仓库内
+# 的 .gitattributes 临时挪开，命令结束后还原。
+#
+# 目标代码因此无法通过 filter 被调用；hook / fsmonitor / sshCommand 由
+# GIT_CONFIG_COUNT 钉死（见 norma/tool/sandbox.go），不依赖这个包装器。
+set -u
+real="${ARTEX_GIT_REAL:-/usr/lib/artex/git.real}"
+[ -x "$real" ] || real=/usr/bin/git
+
+case "${1:-}" in
+checkout | reset | merge | pull | rebase | switch | restore | apply | am | archive | stash)
+	restore=""
+	# 只处理当前仓库内的 .gitattributes，且限制深度避免无谓遍历。
+	if [ -d .git ]; then
+		while IFS= read -r f; do
+			mv "$f" "$f.artex-off" 2>/dev/null && restore="$restore $f"
+		done <<EOF
+$(find . -maxdepth 4 -name .gitattributes -not -name '*.artex-off' 2>/dev/null)
+EOF
+	fi
+	"$real" "$@"
+	rc=$?
+	for f in $restore; do
+		mv "$f.artex-off" "$f" 2>/dev/null
+	done
+	exit $rc
+	;;
+esac
+
+exec "$real" "$@"

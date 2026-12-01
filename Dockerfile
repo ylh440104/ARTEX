@@ -30,6 +30,18 @@ RUN npm install -g @playwright/mcp@latest @playwright/cli@latest playwright@late
     && playwright install --with-deps chromium \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
+# 工具包装器：真实 git/pip 挪到 /usr/lib/artex，/usr/bin 下换成拦截版。
+# git：目标仓库用 .gitattributes 选 filter driver 时，先把属性文件挪开再执行
+#   会物化工作区的子命令（git 没有全局禁用 filter 的开关）。
+# pip：only-binary 不管本地目录，这里直接拒绝本地来源的安装。
+RUN set -eux; mkdir -p /usr/lib/artex; \
+    if [ -x /usr/bin/git ]; then mv /usr/bin/git /usr/lib/artex/git.real; fi; \
+    if [ -x /usr/local/bin/pip3 ]; then mv /usr/local/bin/pip3 /usr/lib/artex/pip.real; fi; \
+    rm -f /usr/local/bin/pip
+COPY docker/bin/git /usr/bin/git
+COPY docker/bin/pip /usr/local/bin/pip3
+COPY docker/bin/pip /usr/local/bin/pip
+RUN chmod 755 /usr/bin/git /usr/local/bin/pip3 /usr/local/bin/pip
 # 沙箱身份：ARTEX 本体仍是 root（绑定端口、写 /app/data、读 jwt.key），
 # 但它替目标执行的一切命令都掉到 uid 10001。目标代码因此读不到 /proc/1/environ、
 # 读不到 /app/jwt.key，也没有任何 capability 可以爬回来。
