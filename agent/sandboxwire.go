@@ -40,7 +40,8 @@ func taskSandbox(workDir string, taskID int64) (uid, gid int, roots []string, er
 // the policy to "anything".
 func taskEgressAllowlist(as *db.AssetStore, taskID int64) []string {
 	if as == nil || taskID <= 0 {
-		return nil
+		// No task scope rows to read: only the toolchain endpoints remain.
+		return ToolingHosts()
 	}
 	rows, err := as.ListTaskScopeWithSources(taskID)
 	if err != nil {
@@ -81,6 +82,12 @@ func taskEgressAllowlist(as *db.AssetStore, taskID int64) []string {
 				add(ip)
 			}
 		}
+	}
+	// Toolchain endpoints (package registries, mirrors) are allowed separately
+	// from the attack surface, so installing pwntools does not require widening
+	// the target scope.
+	for _, ip := range ToolingHosts() {
+		add(ip)
 	}
 	return out
 }

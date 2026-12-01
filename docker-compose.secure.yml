@@ -38,6 +38,8 @@ services:
       AGENT_SANDBOX_GID: "10001"
       AGENT_SANDBOX_HOME: /tmp
       # 工具执行走独立容器：控制面不执行目标侧命令，只发 RPC。
+      # 工具链下载白名单（pip/npm 等），与攻击 scope 分开；留空则只放行目标 scope。
+      ARTEX_TOOLING_HOSTS: ${ARTEX_TOOLING_HOSTS:-}
       ARTEX_EXECUTOR_ADDR: executor:9100
       ARTEX_EXEC_TOKEN: ${ARTEX_EXEC_TOKEN:?请在 .env 设置一个随机串}
     volumes:

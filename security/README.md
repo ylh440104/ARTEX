@@ -95,6 +95,12 @@ Baldur 的实验证明，只要目标侧代码和控制台跑在同一个容器�
 `iptables -m owner --uid-owner <自身 uid>` 装白名单（loopback + DNS + scope 内的地址，
 其余 DROP），策略变化才重建规则；装规则失败则**拒绝执行该命令**，不会退化成无限制。
 
+### 工具链白名单（能力与安全的分离）
+
+出站 fail-closed 会挡住 `pip install` / `npm i` 这类工具链下载。用
+`ARTEX_TOOLING_HOSTS=pypi.org,files.pythonhosted.org,...` 单独放行这些端点：
+它们只进入执行器的出站白名单，**不会进入攻击 scope**，也不影响目标侧判定。
+
 ## 7. 部署方式决定防护到哪一层
 
 | 部署方式 | 执行层（7 个向量） | 每任务 uid | 出站白名单 | 控制台暴露 |
