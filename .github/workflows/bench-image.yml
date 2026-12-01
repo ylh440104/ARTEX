@@ -1,0 +1,139 @@
+name: bench-image
+# 产出可直接拖进 TSecBench「上传 Agent 镜像」的 tar.gz（docker save | gzip）。
+# 镜像自带 Postgres 与 artex-bench，平台注入 BENCHMARK_* 后启动即开始解题。
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: "目标架构"
+        type: choice
+        options: [amd64, arm64]
+        default: amd64
+      attach_release:
+        description: "同时挂到 Release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  bench-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: build frontend
+        run: |
+          cd web
+          npm ci --ignore-scripts
+          npm run build:static
+
+      - name: embed frontend
+        run: |
+          mkdir -p server/webui/dist
+          rm -rf server/webui/dist/*
+          cp -r web/out/. server/webui/dist/
+
+      - name: build binaries
+        env:
+          GOARCH: ${{ inputs.arch }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/${GOARCH} dist-bench
+          go build -tags embedui -trimpath -ldflags "-s -w" -o dist/${GOARCH}/artex ./cmd/artex
+          go build -trimpath -ldflags "-s -w" -o dist-bench/artex-bench ./cmd/artex-bench
+          ls -l dist/${GOARCH}/artex dist-bench/artex-bench
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: build base image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: artex:bench-base
+          build-args: |
+            TARGETARCH=${{ inputs.arch }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: build bench image
+        run: docker build -f Dockerfile.bench --build-arg BASE=artex:bench-base -t artex-bench:${{ inputs.arch }} .
+
+      - name: smoke — 无 BENCHMARK_* 时不应进入跑分模式
+        run: |
+          set -euo pipefail
+          out=$(timeout 60 docker run --rm -e ARTEX_PG_DSN= artex-bench:${{ inputs.arch }} 2>&1 || true)
+          echo "$out" | tail -5
+          if echo "$out" | grep -q "开始取题"; then
+            echo "::error::没有 BENCHMARK_* 却进了跑分模式"; exit 1
+          fi
+
+      - name: smoke — 有 BENCHMARK_* 时要能起库、起服务、连到 bench
+        run: |
+          set -euo pipefail
+          out=$(timeout 180 docker run --rm \
+            -e BENCHMARK_BASE_URL=http://127.0.0.1:1 \
+            -e BENCHMARK_TOKEN=smoke-token \
+            -e ARTEX_LLM_PROVIDER=openai \
+            -e ARTEX_LLM_BASE_URL=http://127.0.0.1:1/v1 \
+            -e ARTEX_LLM_MODEL=smoke-model \
+            -e OPENAI_API_KEY=smoke \
+            artex-bench:${{ inputs.arch }} 2>&1 || true)
+          echo "$out" | tail -20
+          echo "$out" | grep -q "开始取题" || { echo "::error::bench 未进入取题阶段"; exit 1; }
+
+      - name: assert image contents
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint /bin/sh artex-bench:${{ inputs.arch }} -c 'ls -l /app/artex-bench /usr/local/bin/bench-entrypoint'
+          if docker run --rm --entrypoint /bin/sh artex-bench:${{ inputs.arch }} -c 'command -v initdb' | grep -q .; then
+            echo "postgres tools present"
+          else
+            echo "::error::initdb missing"; exit 1
+          fi
+
+      - name: save image
+        run: |
+          set -euo pipefail
+          name=artex-bench-${{ inputs.arch }}
+          docker save artex-bench:${{ inputs.arch }} | gzip -9 > ${name}.tar.gz
+          ls -lh ${name}.tar.gz
+          bytes=$(stat -c%s ${name}.tar.gz)
+          if [ "$bytes" -gt 3221225472 ]; then
+            echo "::error::超过平台上 3GB 限制（$bytes 字节）"; exit 1
+          fi
+          sha256sum ${name}.tar.gz > ${name}.tar.gz.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: artex-bench-image-${{ inputs.arch }}
+          path: |
+            artex-bench-${{ inputs.arch }}.tar.gz
+            artex-bench-${{ inputs.arch }}.tar.gz.sha256
+          retention-days: 30
+
+      - name: attach to release
+        if: ${{ inputs.attach_release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: bench-${{ github.run_number }}
+          name: ARTEX bench image ${{ github.run_number }}
+          files: |
+            artex-bench-${{ inputs.arch }}.tar.gz
+            artex-bench-${{ inputs.arch }}.tar.gz.sha256
+          fail_on_unmatched_files: false
