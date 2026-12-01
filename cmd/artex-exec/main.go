@@ -22,6 +22,7 @@ func main() {
 	root := flag.String("root", "/app/data/tasks", "only allow commands under this directory")
 	maxOut := flag.Int("max-output", 1<<20, "per-stream output cap in bytes")
 	timeout := flag.Duration("timeout", 120*time.Second, "default command timeout")
+	enforceEgress := flag.Bool("enforce-egress", true, "apply the task allowlist to this uid (needs CAP_NET_ADMIN)")
 	flag.Parse()
 
 	tok := *token
@@ -34,6 +35,7 @@ func main() {
 		Root:           *root,
 		MaxOutputBytes: *maxOut,
 		DefaultTimeout: *timeout,
+		EnforceEgress:  *enforceEgress,
 	})
 	if err != nil {
 		log.Fatalf("[exec] %v", err)

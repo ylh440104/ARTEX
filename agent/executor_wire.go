@@ -22,6 +22,7 @@ const (
 type toolExecutor struct {
 	client *executor.Client
 	taskID int64
+	allow  []string
 }
 
 func (t *toolExecutor) Run(ctx context.Context, spec actool.ExecSpec) (actool.ExecResult, error) {
@@ -32,6 +33,7 @@ func (t *toolExecutor) Run(ctx context.Context, spec actool.ExecSpec) (actool.Ex
 		Stdin:   spec.Stdin,
 		Timeout: int(spec.Timeout / time.Millisecond),
 		TaskID:  t.taskID,
+		Allow:   t.allow,
 	})
 	if err != nil {
 		return actool.ExecResult{}, err
@@ -47,7 +49,7 @@ func (t *toolExecutor) Run(ctx context.Context, spec actool.ExecSpec) (actool.Ex
 // newToolExecutor returns an executor-backed tool runner, or nil when this
 // deployment runs tools in-process. A configured address without a token is a
 // misconfiguration and is refused rather than silently ignored.
-func newToolExecutor(taskID int64) actool.Executor {
+func newToolExecutor(taskID int64, allow []string) actool.Executor {
 	addr := strings.TrimSpace(os.Getenv(EnvExecutorAddr))
 	if addr == "" {
 		return nil
@@ -56,5 +58,5 @@ func newToolExecutor(taskID int64) actool.Executor {
 	if strings.TrimSpace(token) == "" {
 		return nil
 	}
-	return &toolExecutor{client: executor.New(addr, token), taskID: taskID}
+	return &toolExecutor{client: executor.New(addr, token), taskID: taskID, allow: allow}
 }

@@ -29,11 +29,16 @@ type Config struct {
 	MaxOutputBytes int
 	// DefaultTimeout applies when the request carries none.
 	DefaultTimeout time.Duration
+	// EnforceEgress installs the per-task allowlist on the executor's own uid.
+	// Requires CAP_NET_ADMIN; an installation failure refuses the command rather
+	// than running it unrestricted.
+	EnforceEgress bool
 }
 
 // Server serves exec requests inside the sandbox container.
 type Server struct {
-	cfg Config
+	cfg    Config
+	egress *egressGuard
 
 	mu        sync.RWMutex
 	boundAddr string
@@ -53,7 +58,11 @@ func NewServer(cfg Config) (*Server, error) {
 	if cfg.DefaultTimeout <= 0 {
 		cfg.DefaultTimeout = 120 * time.Second
 	}
-	return &Server{cfg: cfg}, nil
+	srv := &Server{cfg: cfg}
+	if cfg.EnforceEgress {
+		srv.egress = newEgressGuard()
+	}
+	return srv, nil
 }
 
 // listenerAddr reports the address actually bound (useful when the caller
@@ -119,6 +128,11 @@ func (s *Server) run(req Request) Response {
 	dir, err := s.resolveDir(req.Dir)
 	if err != nil {
 		return Response{Error: err.Error()}
+	}
+	if s.egress != nil {
+		if err := s.egress.Apply(req.Allow); err != nil {
+			return Response{Error: "executor: egress policy not applied: " + err.Error()}
+		}
 	}
 	timeout := s.cfg.DefaultTimeout
 	if req.Timeout > 0 {

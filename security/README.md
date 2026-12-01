@@ -91,8 +91,9 @@ Baldur 的实验证明，只要目标侧代码和控制台跑在同一个容器�
 - 容器形态：`cap_drop: ALL` + 仅 `NET_RAW`（nmap SYN）、`no-new-privileges`、只读根文件系统、
   `tmpfs` 提供可写 /tmp，且**不在数据库网络上**。
 
-**已知缺口（下一步）**：执行器目前还没有自己的出站白名单——按 uid 的 iptables 规则仍装在
-控制面。执行器要补一份 `NET_ADMIN` 并按其自身 uid 装规则，才能把 egress 控制也搬过去。
+执行器的出站同样按任务 scope 收口：控制面把该任务的 scope 随每次请求下发，执行器用
+`iptables -m owner --uid-owner <自身 uid>` 装白名单（loopback + DNS + scope 内的地址，
+其余 DROP），策略变化才重建规则；装规则失败则**拒绝执行该命令**，不会退化成无限制。
 
 ## 7. 部署方式决定防护到哪一层
 

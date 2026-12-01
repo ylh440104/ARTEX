@@ -30,6 +30,10 @@ type Request struct {
 	Timeout int      `json:"timeout_ms,omitempty"`
 	// TaskID lets the executor attribute the call (per-task uid / logging).
 	TaskID int64 `json:"task_id,omitempty"`
+	// Allow is the task's egress allowlist (addresses / CIDRs). The executor
+	// filters its own uid by it; empty means "no scope" and drops everything
+	// except loopback and DNS.
+	Allow []string `json:"allow,omitempty"`
 }
 
 // Response is the executor's answer. Stdout and stderr stay separate so the

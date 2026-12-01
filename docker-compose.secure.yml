@@ -79,6 +79,8 @@ services:
     cap_drop:
       - ALL
     cap_add:
+      # NET_ADMIN: 按自身 uid 装出站白名单；NET_RAW: nmap SYN 扫描。
+      - NET_ADMIN
       - NET_RAW
     security_opt:
       - no-new-privileges:true

@@ -160,7 +160,7 @@ func (m *MainAgent) Chat(ctx context.Context, taskID int64, mainSeg int, as *db.
 		SandboxGID:            taskGID,
 		SandboxRoots:          taskRoots, // 本任务工作目录 <workDir>/tasks/<taskID>
 		AllowHosts:            taskAllowHosts(as, taskID),
-		Executor:              newToolExecutor(taskID),
+		Executor:              newToolExecutor(taskID, taskEgressAllowlist(as, taskID)),
 		ToolOutputDir:         cmdOutDir(mainDir),
 		MaxTurns:              m.maxTurns,                             // 0 = unlimited (configurable in agent management)
 		Compaction:            compactionConfig(m.compactionWindow()), // long chats stay within the window
