@@ -99,3 +99,13 @@ func ensureTaskEgress(as *db.AssetStore, taskID int64, uid int) {
 		fmt.Fprintf(os.Stderr, "[sandbox] task %d egress policy not applied: %v\n", taskID, err)
 	}
 }
+
+// prepareRunDir hands the per-intent run directory to the task's sandbox
+// identity. Without it the child (a different uid) cannot write the scripts and
+// artifacts the run is supposed to produce.
+func prepareRunDir(dir string, uid, gid int) {
+if uid <= 0 {
+return
+}
+_ = sandbox.PrepareTaskDir(dir, uid, gid)
+}

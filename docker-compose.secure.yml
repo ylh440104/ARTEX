@@ -48,6 +48,7 @@ services:
       - ALL
     cap_add:
       - NET_ADMIN
+      - NET_RAW
     security_opt:
       - no-new-privileges:true
     # 8787 只监听本机：控制台必须经过 nginx，公网不再直连 API。

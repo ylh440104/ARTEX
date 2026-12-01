@@ -59,7 +59,19 @@ ARTEX 把不可信数据当输入：目标的面板、备份、仓库、SDK、AP
 - 目标若与 scope 内主机同址，白名单无法区分"目标的正常响应"与"目标发起的攻击"，这层只能靠解释器与工具守卫；
 - 内核/容器逃逸不在本模型的防护范围内，请保持 Docker 与内核补丁更新。
 
-## 6. 复现实测
+## 6. 部署方式决定防护到哪一层
+
+| 部署方式 | 执行层（7 个向量） | 每任务 uid | 出站白名单 | 控制台暴露 |
+|---|---|---|---|---|
+| 旧镜像（本分支之前） | ❌ 全部可执行 | ❌ | ❌ | 8787 公网 |
+| 新镜像 + 旧 `docker-compose.yml` | ✅ 全部拦在执行前 | ✅ | ❌（无 `NET_ADMIN`，规则装不上） | 8787 公网 |
+| 新镜像 + `docker-compose.secure.yml` | ✅ | ✅ | ✅ | 仅 127.0.0.1 |
+
+新镜像是前提：`pyguard`、git/pip 包装器、`sandbox` 用户、`iptables`、nmap 的文件能力都在镜像里。
+旧 compose 起新镜像时，`AGENT_SANDBOX=1` 来自镜像的 `ENV`，所以执行层仍然生效，但少了两层；
+secure compose 才有 `cap_add: NET_ADMIN/NET_RAW`、internal 数据库网络和本机端口绑定。
+
+## 7. 复现实测
 
 ```bash
 go test ./sandbox ./guard                       # 每任务 uid、出站规则、熔断

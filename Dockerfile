@@ -15,7 +15,7 @@ ARG TARGETARCH
 # 常用工具：ripgrep / curl / vim，加一批 recon 常备件（按需增删）。
 # Node 从 NodeSource 装 20.x：bookworm 自带的 apt nodejs 是 18，Playwright 要求 >=20。
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates ripgrep curl wget vim git jq unzip \
+      ca-certificates ripgrep curl wget vim git jq unzip iptables libcap2-bin \
       dnsutils iputils-ping netcat-openbsd inetutils-telnet whois nmap \
     && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
@@ -42,6 +42,9 @@ COPY docker/bin/git /usr/bin/git
 COPY docker/bin/pip /usr/local/bin/pip3
 COPY docker/bin/pip /usr/local/bin/pip
 RUN chmod 755 /usr/bin/git /usr/local/bin/pip3 /usr/local/bin/pip
+# 沙箱 uid 没有特权，但 SYN 扫描仍需要 raw socket：只给 nmap 这一个二进制
+# 文件能力，而不是把 CAP_NET_RAW 留在每个子进程上。
+RUN setcap cap_net_raw+ep /usr/bin/nmap 2>/dev/null || true
 # 沙箱身份：ARTEX 本体仍是 root（绑定端口、写 /app/data、读 jwt.key），
 # 但它替目标执行的一切命令都掉到 uid 10001。目标代码因此读不到 /proc/1/environ、
 # 读不到 /app/jwt.key，也没有任何 capability 可以爬回来。
