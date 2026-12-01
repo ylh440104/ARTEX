@@ -94,6 +94,7 @@ func (l *loop) execOne(use llm.ContentBlock, emitProgress func(tool.ProgressInfo
 		SandboxUID:     l.in.SandboxUID,
 		SandboxGID:     l.in.SandboxGID,
 		SandboxRoots:   l.in.SandboxRoots,
+		AllowHosts:     l.in.AllowHosts,
 	}
 	// toolCtx carries the run's MaxDuration deadline, so a tool that overruns the
 	// wall-clock budget is interrupted here (the turn loop then enters wrap-up). During

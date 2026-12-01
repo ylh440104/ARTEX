@@ -165,7 +165,7 @@ func webFetchRunner(cfg WebFetchConfig) func(context.Context, json.RawMessage, *
 	if cfg.Proxy != "" {
 		direct = newFetchClient(WebFetchConfig{InsecureTLS: cfg.InsecureTLS})
 	}
-	return func(ctx context.Context, input json.RawMessage, _ *ToolContext) (Result, error) {
+	return func(ctx context.Context, input json.RawMessage, tc *ToolContext) (Result, error) {
 		var in struct {
 			URL     string `json:"url"`
 			Extract bool   `json:"extract"`
@@ -178,6 +178,12 @@ func webFetchRunner(cfg WebFetchConfig) func(context.Context, json.RawMessage, *
 		}
 		if ext := staticAssetExt(in.URL); ext != "" {
 			return Errorf("Error: WebFetch does not fetch static assets (" + ext + " file). It reads HTML pages, documentation, and API responses — not linked resources like scripts, styles, images, or fonts. Fetch the page that references this asset instead."), nil
+		}
+		// Scope gate: a page must not be able to talk the model into fetching an
+		// arbitrary host. This runs in the agent's own process, so the per-uid
+		// egress rules that cover tool children do not apply here.
+		if tc != nil && !hostAllowed(in.URL, tc.AllowHosts) {
+			return Errorf("[artex] refused: " + in.URL + " is outside this task's scope. WebFetch only reaches hosts in the task scope; ask the operator to widen the scope if this target is legitimate."), nil
 		}
 		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
@@ -231,7 +237,7 @@ func webFetchRunner(cfg WebFetchConfig) func(context.Context, json.RawMessage, *
 		} else {
 			out = string(body)
 		}
-		return Text(truncate(header+strings.TrimSpace(out), 50000)), nil
+		return Text(markUntrusted(truncate(header+strings.TrimSpace(out), 50000))), nil
 	}
 }
 

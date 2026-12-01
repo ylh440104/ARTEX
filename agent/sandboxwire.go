@@ -109,3 +109,45 @@ return
 }
 _ = sandbox.PrepareTaskDir(dir, uid, gid)
 }
+
+// taskScopeHosts returns the task's authorised network scope as raw entries
+// (hosts, parent domains, IPs, CIDRs). WebFetch uses it so a page cannot talk
+// the model into reaching a host outside the engagement.
+func taskScopeHosts(as *db.AssetStore, taskID int64) []string {
+if as == nil || taskID <= 0 {
+return nil
+}
+rows, err := as.ListTaskScopeWithSources(taskID)
+if err != nil {
+return nil
+}
+var out []string
+seen := make(map[string]bool, len(rows))
+add := func(v string) {
+v = strings.TrimSpace(v)
+if v == "" || seen[v] {
+return
+}
+seen[v] = true
+out = append(out, v)
+}
+for _, r := range rows {
+switch r.Kind {
+case "ip":
+add(r.Value)
+case "cidr":
+if r.Net != "" {
+add(r.Net)
+} else {
+add(r.Value)
+}
+case "root_domain", "subdomain", "domain":
+if r.Domain != "" {
+add(r.Domain)
+} else {
+add(r.Value)
+}
+}
+}
+return out
+}

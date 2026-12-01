@@ -161,6 +161,7 @@ type Options struct {
 	SandboxUID   int
 	SandboxGID   int
 	SandboxRoots []string
+	AllowHosts   []string
 
 	// ToolOutputDir, when set, makes oversized tool output spill to a file there
 	// (full content preserved) and the tool return a head + pointer instead of
@@ -506,6 +507,7 @@ func (s *Session) Prompt(ctx context.Context, input string) iter.Seq2[harness.Ev
 		SandboxUID:         s.opts.SandboxUID,
 		SandboxGID:         s.opts.SandboxGID,
 		SandboxRoots:       s.opts.SandboxRoots,
+		AllowHosts:         s.opts.AllowHosts,
 		Todos:              s.opts.Todos,
 		ToolOutputDir:      s.opts.ToolOutputDir,
 		MaxToolOutputChars: s.opts.MaxToolOutputChars,

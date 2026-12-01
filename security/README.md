@@ -26,6 +26,8 @@ ARTEX 把不可信数据当输入：目标的面板、备份、仓库、SDK、AP
 | PEP 552 checked-hash 毒 `.pyc`、`sitecustomize.pyc` | `PYTHONPYCACHEPREFIX` 把字节码缓存移出目标目录 + `PYTHONSAFEPATH` 不把 cwd 放进 sys.path | 同上 | `test_pyguard.py`：`poisoned checked-hash .pyc not executed` |
 | 目标提供的原生模块 / helper 二进制 | audit hook 拦 `ctypes.dlopen`、`subprocess.Popen`、`os.exec*`、`import *.so` 中指向不可信根的调用 | 同上 | `test_pyguard.py`：`ctypes...`、`helper binary` |
 | `pip install` 目标 SDK（PEP 517 build backend） | `only-binary=:all:` + 禁止 build isolation，源码包不再执行 `setup.py` | `docker/pip.conf` | `test_pyguard.py`：`pip refuses to build a target-supplied SDK` |
+| 提示词注入（AgentMirror 类）诱导 `web_fetch` 外发/访问任意主机 | `ToolContext.AllowHosts` 由任务 scope（域名/CIDR/IP）填充，`webfetch` 在发请求前校验：精确域名、子域、CIDR 之外一律拒绝；这段代码跑在 agent 本体进程里，不受按 uid 的出站规则保护，所以必须单独卡 | `third_party/norma/tool/untrusted.go`、`webfetch.go`、`agent/sandboxwire.go` | `TestHostAllowed`、`TestHostAllowedEmptyScopeIsUnrestricted` |
+| 目标内容里夹带“指令”干扰判断 | 工具结果里出现指令特征时前置 `UNTRUSTED TARGET CONTENT` 标记，让模型把下文当数据；同时保留原文供审计 | `third_party/norma/tool/untrusted.go` | `TestMarkUntrustedAddsBanner`、`TestMarkUntrustedLeavesPlainContent` |
 | 成功后回连 C2 | 按任务 scope 生成 `iptables -m owner --uid-owner` 白名单：只放行 loopback、DNS 与 scope 内地址，其余 DROP；沙箱 uid 无 cap 拆不掉 | `sandbox/sandbox.go`、`agent/sandboxwire.go` | `TestEgressRulesEndWithDrop`、`TestEgressRulesIgnoreUnparsableScope` |
 | 一个 worker 踩雷后，其它 worker 继续踩（warnings don't travel） | 工具结果里出现 `[artex-pyguard] blocked` 即记为 trap，写审计并置任务级标记 | `guard/guard.go` | `TestPostToolUseFlagsRuntimeTrap` |
 | 数据库暴露给工具子进程 | postgres 只在 `internal: true` 网络里，不加入 egress 网络 | `docker-compose.secure.yml` | 部署检查 |

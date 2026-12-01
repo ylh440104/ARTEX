@@ -52,6 +52,9 @@ type ToolContext struct {
 	// session. Interpreters refuse to deserialize or execute anything beneath
 	// them. Empty falls back to AGENT_SANDBOX_UNTRUSTED_ROOTS.
 	SandboxRoots []string
+	// AllowHosts is the network scope for in-process fetches: exact hosts,
+	// parent domains, IPs and CIDRs. Empty means unrestricted (library default).
+	AllowHosts []string
 }
 
 func (tc *ToolContext) progress(msg string) {
