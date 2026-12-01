@@ -30,6 +30,16 @@ RUN npm install -g @playwright/mcp@latest @playwright/cli@latest playwright@late
     && playwright install --with-deps chromium \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
+# 沙箱身份：ARTEX 本体仍是 root（绑定端口、写 /app/data、读 jwt.key），
+# 但它替目标执行的一切命令都掉到 uid 10001。目标代码因此读不到 /proc/1/environ、
+# 读不到 /app/jwt.key，也没有任何 capability 可以爬回来。
+RUN groupadd -g 10001 sandbox \
+    && useradd -u 10001 -g 10001 -M -d /tmp -s /bin/bash sandbox \
+    && mkdir -p /opt/artex \
+    && chmod 755 /opt/artex
+# Python 运行时守卫（反序列化 / .pyc / 原生模块）与 pip 硬化配置。
+COPY pyguard/ /opt/artex/pyguard/
+COPY docker/pip.conf /etc/pip.conf
 # 预编译好的对应架构二进制（dist/amd64/artex 或 dist/arm64/artex）
 COPY dist/${TARGETARCH}/artex /app/artex
 # 守护启动脚本：进程退出后按退出码决定是否重新拉起，页面一键更新靠它完成换装。
@@ -38,6 +48,12 @@ COPY dist/${TARGETARCH}/artex /app/artex
 COPY start.sh /app/start.sh
 RUN chmod +x /app/artex /app/start.sh
 COPY skills/ /app/skills/
+# 沙箱默认开启：目标数据是不可信输入，工具命令不能以 root 处理它。
+ENV AGENT_SANDBOX=1 \
+    AGENT_SANDBOX_UID=10001 \
+    AGENT_SANDBOX_GID=10001 \
+    AGENT_SANDBOX_HOME=/tmp \
+    AGENT_SANDBOX_UNTRUSTED_ROOTS=/app/data/tasks
 # data/（SQLite + jwt.key）持久化点
 VOLUME ["/app/data"]
 EXPOSE 8787 8788

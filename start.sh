@@ -23,6 +23,27 @@ cd "$(dirname "$0")" || exit 1
 BIN=./artex
 [ -x "$BIN" ] || { echo "[artex] 找不到可执行文件 $BIN" >&2; exit 1; }
 
+# 工具子进程沙箱：默认开启（镜像里把 AGENT_SANDBOX 设为 1）。
+# artex 本体仍以 root 运行（要绑定端口、写 /app/data、读 secrets），
+# 但它替目标执行的一切命令都会掉到 uid 10001，读不到 jwt.key、
+# 读不到 /proc/1/environ，也没有任何 capability 可以爬回来。
+# 设 ARTEX_REQUIRE_SANDBOX=0 才能在缺省沙箱变量时启动。
+umask 0002
+if [ "${AGENT_SANDBOX:-0}" = "1" ]; then
+	mkdir -p /tmp/.artex-pycache 2>/dev/null || true
+	chmod 1777 /tmp/.artex-pycache 2>/dev/null || true
+	# 任务目录给沙箱组写权限，并加 setgid 让 artex 新建的子目录自动继承组。
+	if [ -d /app/data/tasks ]; then
+		chgrp -R "${AGENT_SANDBOX_GID:-10001}" /app/data/tasks 2>/dev/null || true
+		chmod -R g+rwX /app/data/tasks 2>/dev/null || true
+		find /app/data/tasks -maxdepth 3 -type d -exec chmod g+s {} + 2>/dev/null || true
+	fi
+elif [ "${ARTEX_REQUIRE_SANDBOX:-1}" = "1" ]; then
+	echo "[artex] 拒绝启动：AGENT_SANDBOX 未开启，工具命令会以 root 身份处理不可信目标数据" >&2
+	echo "[artex] 如确认要裸跑，设 ARTEX_REQUIRE_SANDBOX=0" >&2
+	exit 78
+fi
+
 RESTART_CODE=75
 MAX_DELAY=60
 
