@@ -1,0 +1,44 @@
+name: security-ci
+
+# 安全回归：ArtexPot 七个向量、解释器守卫、WebFetch scope、findings 证据门禁。
+# 发布（二进制 / Release / Docker 镜像）仍由 release.yml 在打 v* tag 时完成，
+# 这里不重复构建，也不使用任何发布 secret。
+
+on:
+  push:
+    branches: [main, "security/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guards:
+    name: security regression
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: build
+        env:
+          CGO_ENABLED: "0"
+        run: go build ./...
+
+      - name: sandbox / guard / findings gate
+        run: go test ./sandbox ./guard ./db -run 'Test' -v
+
+      - name: tool sandbox (vendored norma)
+        working-directory: third_party/norma
+        run: go test ./tool -run 'TestSandbox|TestHostAllowed|TestMarkUntrusted' -v
+
+      - name: python runtime guard
+        run: python3 security/tests/test_pyguard.py
+
+      - name: ArtexPot vectors (control must fire, hardened must stay silent)
+        run: python3 security/tests/test_artexpot_vectors.py

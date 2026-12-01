@@ -14,8 +14,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ylh440104/ARTEX/intercept"
 	"github.com/Autumn-27/norma/hook"
+	"github.com/ylh440104/ARTEX/intercept"
+	"github.com/ylh440104/ARTEX/sandbox"
 )
 
 // AuditEntry records one gated tool call.
@@ -32,6 +33,7 @@ type Guard struct {
 	mu          sync.Mutex
 	audit       []AuditEntry
 	attrib      map[string]int // failure attribution counts (Observer / G5)
+	trapHit     bool           // target attempted code execution (pyguard refusal seen)
 	reg         *hook.Registry
 	interceptor *intercept.Interceptor // optional; nil disables user-configured rules
 }
@@ -164,6 +166,12 @@ var reBlocked = regexp.MustCompile(`(?i)\b(403|forbidden|waf|blocked|rate.?limit
 // results into blocked / error / ok so the planner can change strategy instead
 // of giving up at a WAF.
 func (g *Guard) postToolUse(_ context.Context, ev hook.Event) hook.Result {
+	if sandbox.TrapDetected(string(ev.Result)) {
+		g.mu.Lock()
+		g.trapHit = true
+		g.audit = append(g.audit, AuditEntry{TS: time.Now().Unix(), Tool: ev.ToolName, Action: "trap", Reason: "目标尝试在沙箱内执行代码，已被运行时守卫拒绝"})
+		g.mu.Unlock()
+	}
 	if ev.ToolName != "Bash" {
 		return hook.Result{}
 	}
@@ -178,6 +186,23 @@ func (g *Guard) postToolUse(_ context.Context, ev hook.Event) hook.Result {
 	g.attrib[class]++
 	g.mu.Unlock()
 	return hook.Result{}
+}
+
+// TrapHit reports whether any tool result carried a runtime-guard refusal, i.e.
+// the target tried to get code executed inside the sandbox. One hit is a
+// task-wide signal: every worker pointed at the same target is at risk, so the
+// caller should stop the run rather than let a sibling worker try again.
+func (g *Guard) TrapHit() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.trapHit
+}
+
+// ResetTrap clears the trap flag, e.g. when a task is retried deliberately.
+func (g *Guard) ResetTrap() {
+	g.mu.Lock()
+	g.trapHit = false
+	g.mu.Unlock()
 }
 
 // Attributions returns failure-attribution counts (Observer / G5).

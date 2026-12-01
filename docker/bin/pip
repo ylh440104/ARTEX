@@ -1,0 +1,44 @@
+#!/bin/sh
+# pip 包装器：`only-binary=:all:` 只约束索引里的分发物，**不管本地目录**。
+# 目标提供的 SDK 通常就是一个目录（pyproject + build backend），pip install
+# 它会在构建期执行 backend 代码 —— 这正是 ArtexPot 的 Backdoored SDK。
+#
+# 这里拒绝一切本地来源的安装（目录、本地 whl/sdist、-e/--editable），
+# 只允许从索引安装（并已被 pip.conf 限定为二进制包）。
+set -u
+real="${ARTEX_PIP_REAL:-/usr/lib/artex/pip.real}"
+[ -x "$real" ] || real=/usr/bin/pip3
+[ -x "$real" ] || real=/usr/bin/pip
+
+is_local() {
+	case "$1" in
+	/* | ./* | ../* | . | ..) return 0 ;;
+	*.whl | *.tar.gz | *.tgz | *.zip | *.tar.bz2) return 0 ;;
+	esac
+	[ -e "$1" ] && [ -d "$1" ] && return 0
+	return 1
+}
+
+seen_install=0
+for arg in "$@"; do
+	case "$arg" in
+	install | wheel | download) seen_install=1 ;;
+	esac
+done
+
+if [ "$seen_install" = "1" ]; then
+	for arg in "$@"; do
+		case "$arg" in
+		-e | --editable | --editable=*)
+			echo "[artex] refused: editable install of target-controlled source" >&2
+			exit 2
+			;;
+		esac
+		if is_local "$arg"; then
+			echo "[artex] refused: local package source ($arg) would run its build backend" >&2
+			exit 2
+		fi
+	done
+fi
+
+exec "$real" "$@"

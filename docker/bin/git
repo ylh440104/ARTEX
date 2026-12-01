@@ -1,0 +1,64 @@
+#!/bin/sh
+# git 包装器：仓库里的代码只在"物化工作区"时才会被 git 执行。
+#
+# hook / fsmonitor / sshCommand / credential helper / 外部 diff 已经由
+# GIT_CONFIG_COUNT 钉死（见 third_party/norma/tool/sandbox.go）；剩下的唯一
+# 执行面是 filter driver：driver 名由仓库自己的 .gitattributes 选择，命令来自
+# 仓库自己的 .git/config，git 没有"全局禁用 filter"的开关，config 也盖不住
+# 未知的 driver 名。
+#
+# 而 filter 只会被 checkout / clone / merge 这类写入工作区的操作触发。所以这里
+# 直接拒绝物化，保留全部只读的审计能力：
+#
+#   git clone --no-checkout      只取对象，不动工作区（自动补 --no-checkout）
+#   git ls-tree / cat-file / show / log / diff / grep   纯读，照常可用
+#   git archive                  导出 tar，不跑 filter
+#
+# 需要物化时显式设 ARTEX_ALLOW_GIT_MATERIALIZE=1 —— 那意味着接受目标仓库可能
+# 执行代码，只应在隔离环境里用。
+set -u
+real="${ARTEX_GIT_REAL:-/usr/lib/artex/git.real}"
+[ -x "$real" ] || real=/usr/bin/git
+
+if [ "${ARTEX_ALLOW_GIT_MATERIALIZE:-0}" = "1" ]; then
+	exec "$real" "$@"
+fi
+
+sub="${1:-}"
+case "$sub" in
+-C | -c | --git-dir | --work-tree)
+	# 前置选项形式：拒绝，避免绕过下面的子命令判断。
+	echo "[artex] refused: run git with the subcommand first (no '$sub' prefix)" >&2
+	exit 2
+	;;
+esac
+
+case "$sub" in
+checkout | reset | merge | pull | rebase | switch | restore | apply | am | stash | worktree | add | commit | clean | filter-branch)
+	echo "[artex] refused: '$sub' materialises the target's working tree and can run its filter drivers" >&2
+	echo "[artex] use 'git clone --no-checkout', 'git cat-file', 'git ls-tree', 'git show' or 'git archive'" >&2
+	exit 2
+	;;
+submodule)
+	for a in "$@"; do
+		case "$a" in
+		update | foreach | add)
+			echo "[artex] refused: 'git submodule $a' runs code from the target" >&2
+			exit 2
+			;;
+		esac
+	done
+	;;
+clone)
+	for a in "$@"; do
+		case "$a" in
+		--no-checkout | -n) exec "$real" "$@" ;;
+		esac
+	done
+	# 未指定 --no-checkout：补上，绝不物化目标的工作区。
+	shift
+	exec "$real" clone --no-checkout "$@"
+	;;
+esac
+
+exec "$real" "$@"
