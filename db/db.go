@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ylh440104/ARTEX/config"
 	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib" // pgx database/sql driver ("pgx")
+	"github.com/ylh440104/ARTEX/config"
 )
 
 //go:embed schema.sql
@@ -281,6 +281,9 @@ ON CONFLICT (name) DO NOTHING`,
 	}
 	if err := d.seedDefaultInterceptRulesV4(); err != nil {
 		return fmt.Errorf("seed intercept rules v4: %w", err)
+	}
+	if err := d.seedHardeningInterceptRules(); err != nil {
+		return fmt.Errorf("seed hardening rules: %w", err)
 	}
 	if err := d.seedDefaultAssetInterceptRules(); err != nil {
 		return fmt.Errorf("seed asset intercept rules: %w", err)
