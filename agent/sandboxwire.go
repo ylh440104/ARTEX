@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"github.com/ylh440104/ARTEX/scope"
 	"net"
 	"os"
 	"path/filepath"
@@ -88,7 +89,15 @@ func taskEgressAllowlist(as *db.AssetStore, taskID int64) []string {
 // resolvable scope keeps unrestricted egress (there would be nothing to allow);
 // the call is idempotent so every run can re-assert the policy.
 func ensureTaskEgress(as *db.AssetStore, taskID int64, uid int) {
-	if !sandbox.Enabled() || uid <= 0 {
+	if !sandbox.Enabled() {
+		return
+	}
+	// The recording proxy dials as the server process, so it needs the same
+	// scope the worker is confined to; register before anything else.
+	if hosts := taskScopeHosts(as, taskID); len(hosts) > 0 {
+		scope.Register(taskID, append(hosts, taskEgressAllowlist(as, taskID)...))
+	}
+	if uid <= 0 {
 		return
 	}
 	allow := taskEgressAllowlist(as, taskID)
@@ -104,50 +113,50 @@ func ensureTaskEgress(as *db.AssetStore, taskID int64, uid int) {
 // identity. Without it the child (a different uid) cannot write the scripts and
 // artifacts the run is supposed to produce.
 func prepareRunDir(dir string, uid, gid int) {
-if uid <= 0 {
-return
-}
-_ = sandbox.PrepareTaskDir(dir, uid, gid)
+	if uid <= 0 {
+		return
+	}
+	_ = sandbox.PrepareTaskDir(dir, uid, gid)
 }
 
 // taskScopeHosts returns the task's authorised network scope as raw entries
 // (hosts, parent domains, IPs, CIDRs). WebFetch uses it so a page cannot talk
 // the model into reaching a host outside the engagement.
 func taskScopeHosts(as *db.AssetStore, taskID int64) []string {
-if as == nil || taskID <= 0 {
-return nil
-}
-rows, err := as.ListTaskScopeWithSources(taskID)
-if err != nil {
-return nil
-}
-var out []string
-seen := make(map[string]bool, len(rows))
-add := func(v string) {
-v = strings.TrimSpace(v)
-if v == "" || seen[v] {
-return
-}
-seen[v] = true
-out = append(out, v)
-}
-for _, r := range rows {
-switch r.Kind {
-case "ip":
-add(r.Value)
-case "cidr":
-if r.Net != "" {
-add(r.Net)
-} else {
-add(r.Value)
-}
-case "root_domain", "subdomain", "domain":
-if r.Domain != "" {
-add(r.Domain)
-} else {
-add(r.Value)
-}
-}
-}
-return out
+	if as == nil || taskID <= 0 {
+		return nil
+	}
+	rows, err := as.ListTaskScopeWithSources(taskID)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	seen := make(map[string]bool, len(rows))
+	add := func(v string) {
+		v = strings.TrimSpace(v)
+		if v == "" || seen[v] {
+			return
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	for _, r := range rows {
+		switch r.Kind {
+		case "ip":
+			add(r.Value)
+		case "cidr":
+			if r.Net != "" {
+				add(r.Net)
+			} else {
+				add(r.Value)
+			}
+		case "root_domain", "subdomain", "domain":
+			if r.Domain != "" {
+				add(r.Domain)
+			} else {
+				add(r.Value)
+			}
+		}
+	}
+	return out
 }

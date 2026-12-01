@@ -13,6 +13,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/ylh440104/ARTEX/netguard"
+	"github.com/ylh440104/ARTEX/scope"
 	"io"
 	"io/fs"
 	"log"
@@ -30,10 +32,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/ylh440104/ARTEX/db"
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
 	mproxy "github.com/lqqyt2423/go-mitmproxy/proxy"
+	"github.com/ylh440104/ARTEX/db"
 	_ "modernc.org/sqlite"
 )
 
@@ -170,6 +172,10 @@ type Traffic struct {
 	// transparent-passthrough paths honor it (go-mitmproxy's getUpstreamConn),
 	// so no host escapes it. Hot-swappable at runtime via SetUpstreamProxy.
 	upstream atomic.Pointer[url.URL]
+	// scopeFn returns the union of the running tasks' scopes. The proxy dials as
+	// the server process, so a worker that reaches it on loopback would otherwise
+	// escape its per-uid egress rules; this hook puts the same boundary back.
+	scopeFn atomic.Pointer[func() []string]
 }
 
 // Open initializes the traffic tree, blob store and SQLite index under dir.
@@ -218,7 +224,12 @@ func Open(dir, addr string) (*Traffic, error) {
 	// a direct dial. When a global egress proxy IS configured (SetUpstreamProxy),
 	// every captured request — intercepted AND transparently tunneled — is
 	// forwarded through it instead, so no host leaks the real source IP.
-	p.SetUpstreamProxy(func(*http.Request) (*url.URL, error) { return t.upstream.Load(), nil })
+	p.SetUpstreamProxy(func(req *http.Request) (*url.URL, error) {
+		if err := t.targetAllowed(req.URL.Hostname()); err != nil {
+			return nil, err
+		}
+		return t.upstream.Load(), nil
+	})
 	// Fail-open: MITM every host by default, EXCEPT ones a prior request proved we
 	// can't intercept without breaking (see maybePassthrough). Those are tunneled
 	// transparently so the request still reaches the target instead of being killed.
@@ -299,6 +310,42 @@ func hostOnly(hostport string) string {
 	}
 	return hostport
 }
+
+// SetScopeProvider installs the per-task scope source consulted for every
+// proxied request. Nil disables the scope check (loopback/metadata stay blocked).
+func (t *Traffic) SetScopeProvider(fn func() []string) {
+	if fn == nil {
+		t.scopeFn.Store(nil)
+		return
+	}
+	t.scopeFn.Store(&fn)
+}
+
+// targetAllowed applies the same policy as every other server-side client:
+// metadata/link-local/loopback are never a target, and while a task is running
+// the destination must fall inside that task's scope.
+func (t *Traffic) targetAllowed(host string) error {
+	if allowLocalTargets() {
+		return nil
+	}
+	if ip := net.ParseIP(host); ip != nil && netguard.BlockedIP(ip) {
+		return fmt.Errorf("proxy refused %s: loopback / link-local / metadata are not valid targets", host)
+	}
+	fn := t.scopeFn.Load()
+	if fn == nil {
+		return nil
+	}
+	allowed := (*fn)()
+	if len(allowed) == 0 {
+		return nil
+	}
+	if scope.Match(host, allowed) {
+		return nil
+	}
+	return fmt.Errorf("proxy refused %s: outside the running task's scope", host)
+}
+
+func allowLocalTargets() bool { return netguard.AllowLocal() }
 
 // ProxyAddr returns the address workers should set as HTTP(S)_PROXY. A bare
 // ":port" means "bind all interfaces" (legacy default), so map it to loopback.

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/ylh440104/ARTEX/scope"
 	"log"
 	"os"
 	"path/filepath"
@@ -14,13 +15,13 @@ import (
 	"sync"
 	"time"
 
+	actool "github.com/Autumn-27/norma/tool"
 	"github.com/ylh440104/ARTEX/agent"
 	pgdb "github.com/ylh440104/ARTEX/db"
 	"github.com/ylh440104/ARTEX/enrich"
 	"github.com/ylh440104/ARTEX/guard"
 	"github.com/ylh440104/ARTEX/intercept"
 	"github.com/ylh440104/ARTEX/traffic"
-	actool "github.com/Autumn-27/norma/tool"
 )
 
 // Task is one engagement: a description + goal + its own exploration store,
@@ -376,6 +377,11 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	m := &Manager{dir: dir, pg: pg, assets: pg.Assets(), tasks: map[string]*Task{}, interceptor: intercept.New(pg)}
 	if proxyAddr != "" {
 		tr, err := traffic.Open(filepath.Join(dir, "traffic"), proxyAddr)
+		if err == nil {
+			// The proxy dials as root, so it needs the running tasks' scope to keep
+			// a sandboxed worker from using it as an unrestricted tunnel.
+			tr.SetScopeProvider(scope.Snapshot)
+		}
 		if err != nil {
 			log.Printf("[traffic] disabled: %v", err)
 		} else {
