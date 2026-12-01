@@ -429,7 +429,8 @@ func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts 
 		SandboxUID:            taskUID,
 		SandboxGID:            taskGID,
 		SandboxRoots:          taskRoots, // 本任务工作目录 <workDir>/tasks/<taskID>
-		AllowHosts: taskAllowHosts(as, taskID),
+		AllowHosts:            taskAllowHosts(as, taskID),
+		Executor:              newToolExecutor(taskID),
 		ToolOutputDir:         cmdOutDir(taskDir),
 		MaxTurns:              p.maxTurns, // 0 = unlimited (configurable in agent management)
 		MaxDuration:           maxDur,     // 0=不限;有 deadline 时=距 deadline 剩余

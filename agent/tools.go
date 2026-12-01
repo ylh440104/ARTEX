@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/ylh440104/ARTEX/db"
 	acperm "github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/ylh440104/ARTEX/db"
 )
 
 // compactIntents distills intents to {id, summary, state, asset_ids, parents,

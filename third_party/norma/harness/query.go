@@ -50,6 +50,7 @@ type QueryInput struct {
 	SandboxGID   int
 	SandboxRoots []string
 	AllowHosts   []string
+	Executor     tool.Executor
 	AgentID      string
 	// ToolOutputDir, when set, makes oversized tool output spill to a file there
 	// (full content kept) instead of being discarded; MaxToolOutputChars sets the

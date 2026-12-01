@@ -12,8 +12,8 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/ylh440104/ARTEX/db"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/ylh440104/ARTEX/db"
 )
 
 // digestMemberEntry builds the compact per-member view expand_digest returns —

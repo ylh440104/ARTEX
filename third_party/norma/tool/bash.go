@@ -91,6 +91,13 @@ func runBash(ctx context.Context, input json.RawMessage, tc *ToolContext) (Resul
 		}
 	}
 
+	// Executor path takes precedence: the command must not run inside the process
+	// that holds the operator's secrets. Background tasks are not supported over
+	// the executor channel yet, so a remote run is always synchronous.
+	if tc != nil && tc.Executor != nil {
+		return runBashRemote(ctx, tc, in.Command, timeout)
+	}
+
 	// Background-capable path: requires a task manager on the context.
 	if tc != nil && tc.Tasks != nil && !BackgroundTasksDisabled() {
 		return runBashManaged(ctx, tc, in.Command, timeout, in.RunInBackground)

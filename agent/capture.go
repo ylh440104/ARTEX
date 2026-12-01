@@ -6,12 +6,12 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/ylh440104/ARTEX/db"
-	"github.com/ylh440104/ARTEX/intercept"
-	"github.com/ylh440104/ARTEX/sidequestion"
 	"github.com/Autumn-27/norma/agentcore"
 	"github.com/Autumn-27/norma/harness"
 	"github.com/Autumn-27/norma/llm"
+	"github.com/ylh440104/ARTEX/db"
+	"github.com/ylh440104/ARTEX/intercept"
+	"github.com/ylh440104/ARTEX/sidequestion"
 )
 
 // captureRun drives one agent turn-to-completion over Session.Prompt and emits a

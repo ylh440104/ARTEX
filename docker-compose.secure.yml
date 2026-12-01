@@ -37,12 +37,16 @@ services:
       AGENT_SANDBOX_UID: "10001"
       AGENT_SANDBOX_GID: "10001"
       AGENT_SANDBOX_HOME: /tmp
+      # 工具执行走独立容器：控制面不执行目标侧命令，只发 RPC。
+      ARTEX_EXECUTOR_ADDR: executor:9100
+      ARTEX_EXEC_TOKEN: ${ARTEX_EXEC_TOKEN:?请在 .env 设置一个随机串}
     volumes:
       - ./data:/app/data
       - ./skills:/app/skills
     networks:
       - data
       - egress
+      - execnet
     # NET_ADMIN 只用于装按 uid 的出站白名单；其余 capability 全部丢弃。
     cap_drop:
       - ALL
@@ -57,6 +61,33 @@ services:
       - "127.0.0.1:8788:8788"
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=512m
+    restart: unless-stopped
+
+  # 执行器：所有目标侧命令在这里跑。它没有数据库、没有 LLM key、没有 jwt.key，
+  # 只挂载任务工作区；任务结束即随容器销毁可整体重建。
+  executor:
+    image: ylh440104/artex:${ARTEX_TAG:-latest}
+    entrypoint: ["/app/artex-exec"]
+    command: ["-addr", ":9100", "-root", "/app/data/tasks"]
+    environment:
+      ARTEX_EXEC_TOKEN: ${ARTEX_EXEC_TOKEN:?请在 .env 设置一个随机串}
+    volumes:
+      - ./data:/app/data
+    networks:
+      - execnet
+      - egress
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_RAW
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,exec,nosuid,nodev,size=2g
+      - /run:rw,nosuid,nodev,size=64m
+    mem_limit: ${EXECUTOR_MEM_LIMIT:-1024m}
+    pids_limit: 512
     restart: unless-stopped
 
   nginx:
@@ -75,6 +106,9 @@ services:
 networks:
   # 数据库只在内网可见，工具子进程即使拿到 shell 也摸不到别的服务。
   data:
+    internal: true
+  # 控制面 ↔ 执行器：只有 RPC，没有别的流量。
+  execnet:
     internal: true
   # egress 面向目标与 LLM 端点；每个任务的出站白名单由 artex 自己装。
   egress: {}

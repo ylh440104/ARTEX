@@ -55,6 +55,9 @@ type ToolContext struct {
 	// AllowHosts is the network scope for in-process fetches: exact hosts,
 	// parent domains, IPs and CIDRs. Empty means unrestricted (library default).
 	AllowHosts []string
+	// Executor, when non-nil, runs Bash commands out of process (in a separate
+	// container). Nil keeps the historical in-process behaviour.
+	Executor Executor
 }
 
 func (tc *ToolContext) progress(msg string) {

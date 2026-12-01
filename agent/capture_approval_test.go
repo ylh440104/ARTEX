@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/ylh440104/ARTEX/db"
-	"github.com/ylh440104/ARTEX/guard"
-	"github.com/ylh440104/ARTEX/intercept"
 	"github.com/Autumn-27/norma/agentcore"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/permission"
 	"github.com/Autumn-27/norma/tool"
+	"github.com/ylh440104/ARTEX/db"
+	"github.com/ylh440104/ARTEX/guard"
+	"github.com/ylh440104/ARTEX/intercept"
 )
 
 // Exercise the actual SDK event -> hook -> execution -> result path. No real

@@ -26,9 +26,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ylh440104/ARTEX/db"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/transcript"
+	"github.com/ylh440104/ARTEX/db"
 )
 
 // Compactor performs background cold-node compaction for many explorations.

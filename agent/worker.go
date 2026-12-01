@@ -458,7 +458,8 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 		SandboxUID:   taskUID,
 		SandboxGID:   taskGID,
 		SandboxRoots: taskRoots,
-		AllowHosts: taskAllowHosts(as, taskID),
+		AllowHosts:   taskAllowHosts(as, taskID),
+		Executor:     newToolExecutor(taskID),
 		MaxTurns:     w.maxTurns, // 0 = unlimited (configurable in agent management)
 		// 墙钟预算,轮边界判,不打断半路;0 = 不限。有任务级 deadline 时夹逼到 min(自身预算,
 		// 距 deadline 剩余),让本 run 在任务到点时自然进收尾(见 taskclock.go)。

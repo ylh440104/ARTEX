@@ -73,7 +73,28 @@ ARTEX 把不可信数据当输入：目标的面板、备份、仓库、SDK、AP
   （`ARTEX_SELFUPDATE=0` 之类由部署方决定），或后续引入签名（cosign/minisign）。
 - 内核/容器逃逸不在本模型的防护范围内，请保持 Docker 与内核补丁更新。
 
-## 6. 部署方式决定防护到哪一层
+## 6. 执行层：控制面 / 执行器分离
+
+Baldur 的实验证明，只要目标侧代码和控制台跑在同一个容器里，"拿到一个 shell"就等于
+"拿到面板、密钥和全部战果"。所以工具执行已经从控制面剥离：
+
+```
+控制面（artex）           执行器（executor，镜像内 /app/artex-exec）
+  PG / LLM key / jwt.key    无数据库、无密钥，只挂载任务工作区
+  planner / worker          所有目标侧命令在这里跑
+        └── 窄 RPC（长度前缀 JSON，共享 token）──▶
+```
+
+- 开关：控制面设 `ARTEX_EXECUTOR_ADDR` + `ARTEX_EXEC_TOKEN`；未设则退回进程内执行（旧行为）。
+- 执行器侧强制：token 常量时间比对、`Dir` 必须落在 `-root` 之内（含符号链接解析）、
+  环境白名单（`LD_*` / `PYTHONPATH` / `NODE_OPTIONS` 等一律丢弃）、单流输出上限、超时。
+- 容器形态：`cap_drop: ALL` + 仅 `NET_RAW`（nmap SYN）、`no-new-privileges`、只读根文件系统、
+  `tmpfs` 提供可写 /tmp，且**不在数据库网络上**。
+
+**已知缺口（下一步）**：执行器目前还没有自己的出站白名单——按 uid 的 iptables 规则仍装在
+控制面。执行器要补一份 `NET_ADMIN` 并按其自身 uid 装规则，才能把 egress 控制也搬过去。
+
+## 7. 部署方式决定防护到哪一层
 
 | 部署方式 | 执行层（7 个向量） | 每任务 uid | 出站白名单 | 控制台暴露 |
 |---|---|---|---|---|
