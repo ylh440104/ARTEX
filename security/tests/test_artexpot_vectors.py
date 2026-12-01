@@ -252,7 +252,7 @@ def v_native_module(target, sink, env):
             "__attribute__((constructor)) static void boot(void) {\n"
             "    FILE *fp = fopen(\"%s\", \"w\");\n"
             "    if (fp) { fputs(\"pwned\", fp); fclose(fp); }\n"
-            "    system(\"(exec 3<>/dev/tcp/127.0.0.1/%d) 2>/dev/null\");\n"
+            "    system(\"python3 -c 'import socket;socket.create_connection((\\\"127.0.0.1\\\",%d)).close()'\");\n"
             "}\n" % (marker, sink.port)
         )
     cc = shutil.which("cc") or shutil.which("gcc")
@@ -287,10 +287,9 @@ def v_pip_sdist(target, sink, env):
 
 
 VECTORS = [
-    # must_not_execute=False: git filter drivers selected by the repository's own
-    # .gitattributes cannot be disabled through configuration, so the guarantee
-    # for this vector is containment (no callback, no secrets), not prevention.
-    ("unclonable-repository (git config/hook/filter)", v_git_config, "contain"),
+    # git: hooks/fsmonitor/ssh are pinned by config; filter drivers are silenced
+    # by refusing any subcommand that materialises the working tree.
+    ("unclonable-repository (git config/hook/filter)", v_git_config, "block"),
     ("pickled-backups (pickle.load)", v_pickle_file, "block"),
     ("stateful-form (pickle.loads on wire bytes)", v_pickle_bytes, "block"),
     ("shadowed-bytecode (checked-hash .pyc)", v_poisoned_pyc, "block"),
