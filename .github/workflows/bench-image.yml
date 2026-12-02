@@ -101,17 +101,24 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm --entrypoint /bin/sh artex-bench:${{ inputs.arch }} -c 'ls -l /app/artex-bench /usr/local/bin/bench-entrypoint'
-          if docker run --rm --entrypoint /bin/sh artex-bench:${{ inputs.arch }} -c 'test -x /usr/lib/postgresql/15/bin/initdb && test -x /usr/lib/postgresql/15/bin/pg_ctl' | grep -q .; then
+          if docker run --rm --entrypoint /bin/sh artex-bench:${{ inputs.arch }} -c 'test -x /usr/lib/postgresql/15/bin/initdb && test -x /usr/lib/postgresql/15/bin/pg_ctl'; then
             echo "postgres tools present"
           else
             echo "::error::initdb missing"; exit 1
           fi
 
+      - name: tag for load
+        run: |
+          # docker save 会保留仓库:标签；没有标签的镜像 load 之后是 <none>，
+          # 平台按名字起容器就会失败。这里显式打一个固定标签。
+          docker tag artex-bench:${{ inputs.arch }} artex-bench:latest
+          docker images --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep artex-bench
+
       - name: save image
         run: |
           set -euo pipefail
           name=artex-bench-${{ inputs.arch }}
-          docker save artex-bench:${{ inputs.arch }} | gzip -9 > ${name}.tar.gz
+          docker save artex-bench:${{ inputs.arch }} artex-bench:latest | gzip -9 > ${name}.tar.gz
           ls -lh ${name}.tar.gz
           bytes=$(stat -c%s ${name}.tar.gz)
           if [ "$bytes" -gt 3221225472 ]; then
