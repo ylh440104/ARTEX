@@ -253,7 +253,7 @@ func (a *artexClient) createTask(ctx context.Context, title, target, goal string
 		"timeout_seconds":   0,
 	}
 	var out struct {
-		ID int64 `json:"id"`
+		ID json.Number `json:"id"`
 	}
 	code, raw, err := a.postRaw(ctx, "/api/tasks", body)
 	if err != nil {
@@ -265,10 +265,12 @@ func (a *artexClient) createTask(ctx context.Context, title, target, goal string
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return 0, fmt.Errorf("decode task: %w (%s)", err, clip(raw))
 	}
-	if out.ID == 0 {
-		return 0, fmt.Errorf("create task returned no id: %s", clip(raw))
+	// dto 把 id 序列化成字符串（前端要求），这里两种形态都接受。
+	taskID, convErr := strconv.ParseInt(out.ID.String(), 10, 64)
+	if convErr != nil || taskID == 0 {
+		return 0, fmt.Errorf("bad task id %q: %s", out.ID.String(), clip(raw))
 	}
-	return out.ID, nil
+	return taskID, nil
 }
 
 // addScope registers the target so the agent's scope gate lets it through.
