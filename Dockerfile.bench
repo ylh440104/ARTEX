@@ -17,6 +17,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY dist-bench/artex-bench /app/artex-bench
 COPY docker/bench-entrypoint.sh /usr/local/bin/bench-entrypoint
 RUN chmod +x /app/artex-bench /usr/local/bin/bench-entrypoint
+# Debian 的 psql 不在 PATH 里，entrypoint 用 PGBIN 绝对路径调用。
 
 # 每题最多跑多久；平台超时前必须交卷。
 ENV BENCH_MAX_MINUTES=30
