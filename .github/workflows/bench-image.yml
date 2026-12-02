@@ -98,14 +98,14 @@ jobs:
                   self.end_headers()
                   self.wfile.write(body)
               def do_GET(self):
-                  self._j([{"unique_code": "T1", "name": "smoke", "flag_count": 1, "correct_flag_count": 0, "is_completed": False}])
+                  self._j([{"unique_code": "T1", "name": "smoke", "container_status": "available", "container_addr": ["127.0.0.1:9"], "flag_count": 1, "correct_flag_count": 0, "is_completed": False}])
               def do_POST(self):
                   n = int(self.headers.get("Content-Length") or 0)
                   self.rfile.read(n)
                   if self.path.startswith("/openapi/v1/challenges/start"):
-                      self._j({"container_addr": ["127.0.0.1:9"]})
+                      self._j({"unique_code": "T1", "container_addr": ["127.0.0.1:9"]})
                   elif self.path.startswith("/openapi/v1/challenges/submit"):
-                      self._j({"total_flag_count": 1, "correct_flag_count": 0})
+                      self._j({"correct": False, "total_flag_count": 1, "correct_flag_count": 0})
                   else:
                       self._j({})
               def log_message(self, *a):
