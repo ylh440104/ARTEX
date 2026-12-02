@@ -101,7 +101,7 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm --entrypoint /bin/sh artex-bench:${{ inputs.arch }} -c 'ls -l /app/artex-bench /usr/local/bin/bench-entrypoint'
-          if docker run --rm --entrypoint /bin/sh artex-bench:${{ inputs.arch }} -c 'command -v initdb' | grep -q .; then
+          if docker run --rm --entrypoint /bin/sh artex-bench:${{ inputs.arch }} -c 'test -x /usr/lib/postgresql/15/bin/initdb && test -x /usr/lib/postgresql/15/bin/pg_ctl' | grep -q .; then
             echo "postgres tools present"
           else
             echo "::error::initdb missing"; exit 1
