@@ -129,6 +129,10 @@ jobs:
           docker network rm smoke-net >/dev/null 2>&1 || true
           echo "$out" | tail -30
           echo "$out" | grep -q "seed LLM profile" || { echo "::error::模型配置没有落进数据库"; exit 1; }
+          echo "$out" | grep -q "登录成功" || { echo "::error::没有拿到鉴权 token"; exit 1; }
+          if echo "$out" | grep -q "HTTP 401"; then
+            echo "::error::接口返回 401，鉴权头没带上"; exit 1
+          fi
           echo "$out" | grep -q "开始取题" || { echo "::error::bench 未进入取题阶段"; exit 1; }
           if echo "$out" | grep -q "建任务失败"; then
             echo "::error::建任务失败，评测时会 0 分"; exit 1

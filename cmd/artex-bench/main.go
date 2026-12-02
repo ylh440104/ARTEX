@@ -134,8 +134,9 @@ func (c *tsecClient) close(ctx context.Context, code string) error {
 }
 
 type artexClient struct {
-	base string
-	hc   *http.Client
+	base  string
+	hc    *http.Client
+	token string
 }
 
 func newArtexClient(base string) (*artexClient, error) {
@@ -144,6 +145,15 @@ func newArtexClient(base string) (*artexClient, error) {
 		return nil, err
 	}
 	return &artexClient{base: strings.TrimRight(base, "/"), hc: &http.Client{Timeout: 60 * time.Second, Jar: jar}}, nil
+}
+
+// authorize adds the bearer token. The server returns it from /api/auth/login as
+// JSON and accepts it as "Authorization: Bearer …" or ?token=; it does not set a
+// cookie, so every authenticated call has to carry it explicitly.
+func (a *artexClient) authorize(req *http.Request) {
+	if a.token != "" {
+		req.Header.Set("Authorization", "Bearer "+a.token)
+	}
 }
 
 func (a *artexClient) post(ctx context.Context, path string, body any, out any) (int, error) {
@@ -169,6 +179,7 @@ func (a *artexClient) postRaw(ctx context.Context, path string, body any) (int, 
 		return 0, nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	a.authorize(req)
 	resp, err := a.hc.Do(req)
 	if err != nil {
 		return 0, nil, err
@@ -197,16 +208,23 @@ func (a *artexClient) login(ctx context.Context, password string) error {
 	if code != 200 && code != 201 && code != 403 {
 		return fmt.Errorf("auth/init returned %d", code)
 	}
-	code, err = a.post(ctx, "/api/auth/login", map[string]string{"username": "ARTEX", "password": password}, nil)
+	var loginOut struct {
+		Token string `json:"token"`
+	}
+	code, raw, err := a.postRaw(ctx, "/api/auth/login", map[string]string{"username": "ARTEX", "password": password})
 	if err != nil {
 		return err
 	}
 	if code != 200 {
-		return fmt.Errorf("auth/login returned %d (password rejected)", code)
+		return fmt.Errorf("auth/login returned %d: %s", code, clip(raw))
 	}
+	if err := json.Unmarshal(raw, &loginOut); err != nil || loginOut.Token == "" {
+		return fmt.Errorf("auth/login returned no token: %s", clip(raw))
+	}
+	a.token = loginOut.Token
+	log.Printf("[auth] 登录成功，token 长度 %d", len(a.token))
 	return nil
 }
-
 func (a *artexClient) waitReady(ctx context.Context, limit time.Duration) error {
 	deadline := time.Now().Add(limit)
 	for time.Now().Before(deadline) {
