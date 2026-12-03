@@ -22,7 +22,7 @@ const raceAndUncertaintyRules = `
 
 // withRaceRules appends the shared rules to a rendered system prompt.
 func withRaceRules(body string) string {
-	return body + raceAndUncertaintyRules + assetCoverageRules + intranetCoverageRules
+	return body + raceAndUncertaintyRules + assetCoverageRules + intranetCoverageRules + verificationRules
 }
 
 // assetCoverageRules 把"单资产五维"变成硬性纪律（参考 dsh-redteam-mode）。
@@ -54,3 +54,15 @@ const intranetCoverageRules = `
 - 每查完一维用 ` + "`mark_host_coverage`" + ` 登记，规则同五维：**不登记 = 没查**。
 - 横向移动前先 ` + "`intranet_status`" + `：还有 pending 的主机，说明这台机器你还没吃透，不要急着跳走。跳走容易，回头再补代价更大。
 - 一台主机只做"拿到 shell 就换下一台"，是最常见的漏报：凭据、备份、内网拓扑通常就藏在被跳过的那几维里。`
+
+// verificationRules 把"独立复现"变成硬纪律（参考 Xalgorix 的 independent verifier）。
+// 我们原来的证据门禁只认"是否绑定了流量"，但流量只证明请求发出去过。
+const verificationRules = `
+**独立复现（硬规则）**：
+- **检测到 ≠ 成立**。绑定流量只能证明"这个请求发出去过"，不能证明效果可重复：一次 500 可能是时序，一次越权可能是缓存，一次注入可能是 WAF 回显。
+- 高（high）与严重（critical）结论，必须在**另一个上下文/另一路**重新打一次，并用 ` + "`record_finding_verification(finding_id, result, note)`" + ` 登记：
+  - ` + "`reproduced`" + `：按同样步骤再次成功（note 写清两次的状态码/响应差异）；
+  - ` + "`inconclusive`" + `：做不出来，但也无法排除环境因素（要说明试了什么）；
+  - ` + "`failed`" + `：明确复现失败——此时应**降低或撤回**该结论，而不是留着当战果。
+- 没有复现记录的高危结论，报告里按"仅单次观察"处理；不要用"已验证"这类措辞包装它。
+- 复现要**换一个独立路径**（不同参数、不同账号、不同时间窗），把原请求重放一次不算独立复现。`

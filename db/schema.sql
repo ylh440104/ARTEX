@@ -1410,3 +1410,15 @@ CREATE TABLE IF NOT EXISTS host_coverage (
     PRIMARY KEY (task_id, host_asset_id, dimension)
 );
 CREATE INDEX IF NOT EXISTS idx_host_cov_task_state ON host_coverage(task_id, state);
+
+-- 独立复现记录（参考 Xalgorix 的 independent verifier）：只证明“发过请求”不够，
+-- 还要另一路重新打一次。reproduced/inconclusive/failed 三态，不粉饰。
+CREATE TABLE IF NOT EXISTS finding_verifications (
+    id         BIGSERIAL PRIMARY KEY,
+    task_id    BIGINT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    node_id    BIGINT NOT NULL,
+    result     TEXT NOT NULL CHECK (result IN ('reproduced','inconclusive','failed')),
+    note       TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_fv_task ON finding_verifications(task_id, node_id);

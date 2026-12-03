@@ -81,6 +81,7 @@ func (s *Server) orchestrationTools() []actool.CoreTool {
 		s.toolRegisterHostAccess(),
 		s.toolMarkHostCoverage(),
 		s.toolIntranetStatus(),
+		s.toolRecordFindingVerification(),
 		s.toolGetFindingTraffic(),
 		s.toolBindFindingTraffic(),
 	}
@@ -1135,5 +1136,43 @@ func (s *Server) toolIntranetStatus() actool.CoreTool {
 			}
 			raw, _ := json.Marshal(payload)
 			return actool.Text(string(raw)), nil
+		})
+}
+
+// toolRecordFindingVerification 记录一次“独立复现”的结果。
+// 参考 Xalgorix：检测到不等于成立，另一路重新打一次才算证据。
+func (s *Server) toolRecordFindingVerification() actool.CoreTool {
+	return wrToolCtx("record_finding_verification",
+		"对一条漏洞做独立复现并登记结果。reproduced=按同样步骤再次成功；inconclusive=做不出但无法排除环境因素；failed=明确复现失败（应降级或撤回该结论）。高危及严重结论必须留下复现记录，否则报告里按“仅单次观察”处理。",
+		objSchema(map[string]any{
+			"finding_id": map[string]any{"type": "integer", "description": "探索节点 id（report_finding 返回的 id）"},
+			"result":     map[string]any{"type": "string", "description": "reproduced | inconclusive | failed"},
+			"note":       strParam("复现步骤与观测差异（状态码、响应片段、耗时等）"),
+		}, "finding_id", "result"),
+		func(ctx context.Context, in json.RawMessage, tc *actool.ToolContext) (actool.Result, error) {
+			taskID := taskIDFromWorkingDir(workingDirOf(tc))
+			if taskID <= 0 {
+				return actool.Errorf("无法确定当前任务作用域，请在任务运行目录内调用"), nil
+			}
+			if s.m.Assets() == nil {
+				return actool.Errorf("asset store 未启用"), nil
+			}
+			var a struct {
+				FindingID int64  `json:"finding_id"`
+				Result    string `json:"result"`
+				Note      string `json:"note"`
+			}
+			if err := json.Unmarshal(in, &a); err != nil {
+				return actool.Errorf("参数解析失败: " + err.Error()), nil
+			}
+			if err := s.m.Assets().RecordFindingVerification(ctx, taskID, a.FindingID, a.Result, a.Note); err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			summary, _ := s.m.Assets().FindingVerificationSummary(ctx, taskID)
+			if summary == nil {
+				return actool.Text(fmt.Sprintf("finding %d 复现结果已记录：%s", a.FindingID, a.Result)), nil
+			}
+			return actool.Text(fmt.Sprintf("finding %d 复现结果已记录：%s；本任务累计复现 %d 次（成功 %d / 待定 %d / 失败 %d）",
+				a.FindingID, a.Result, summary.Total, summary.Reproduced, summary.Inconclusive, summary.Failed)), nil
 		})
 }
