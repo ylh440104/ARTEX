@@ -1,10 +1,10 @@
 package server
 
 import (
-	"github.com/ylh440104/ARTEX/netguard"
-	actool "github.com/Autumn-27/norma/tool"
 	"context"
 	"encoding/json"
+	actool "github.com/Autumn-27/norma/tool"
+	"github.com/ylh440104/ARTEX/netguard"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -97,8 +97,8 @@ print("env_target=" + os.environ.get("TOOL_TARGET",""))
 print("port=" + str(a["port"]))
 `
 	// 这个用例验证的是脚本运行管道本身，不是沙箱，所以显式退出沙箱身份。
-t.Setenv("ARTEX_CUSTOM_TOOL_ROOT", "1")
-out, err := execPython(context.Background(), interp, "test", code,
+	t.Setenv("ARTEX_CUSTOM_TOOL_ROOT", "1")
+	out, err := execPython(context.Background(), interp, "test", code,
 		map[string]any{"target": "example.com", "port": float64(8080)},
 		t.TempDir(), nil, 0, 0, 10*time.Second)
 	if err != nil {
@@ -118,6 +118,7 @@ func TestRunHTTPTool(t *testing.T) {
 	// The httptest server listens on 127.0.0.1, which the outbound policy blocks
 	// by default. This case exercises the tool pipeline, not the policy, so opt out.
 	t.Setenv(netguard.AllowLocalEnv, "1")
+	t.Setenv(netguard.AllowSelfEnv, "1")
 	var gotMethod, gotAuth, gotBody string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotMethod = r.Method
@@ -197,6 +198,7 @@ func TestHTTPToolTruncatesLargeBody(t *testing.T) {
 // it from reaching cloud metadata even when the task scope is empty.
 func TestRunHTTPToolBlocksMetadataByDefault(t *testing.T) {
 	t.Setenv(netguard.AllowLocalEnv, "")
+	t.Setenv(netguard.AllowSelfEnv, "1")
 	srv := &Server{}
 	execRaw := json.RawMessage(`{"url":"http://169.254.169.254/latest/meta-data/","method":"GET"}`)
 	res, _ := srv.runHTTPTool(context.Background(), execRaw, nil, nil)

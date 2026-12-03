@@ -22,5 +22,20 @@ const raceAndUncertaintyRules = `
 
 // withRaceRules appends the shared rules to a rendered system prompt.
 func withRaceRules(body string) string {
-	return body + raceAndUncertaintyRules
+	return body + raceAndUncertaintyRules + assetCoverageRules
 }
+
+// assetCoverageRules 把"单资产五维"变成硬性纪律（参考 dsh-redteam-mode）。
+// 只写提示词不够，但它决定了模型会不会主动去调 mark_asset_coverage，
+// 所以必须写清楚：每个在 scope 内的资产都要过五维，未过完不能宣布完成。
+const assetCoverageRules = `
+**单资产五维覆盖（硬规则）**：
+- 批量扫描（nuclei/httpx/ffuf 等）只产生**候选**，不能代替单资产检查。每拿到一个在 scope 内的资产，必须逐一过这五维：
+  - ` + "`surface`" + `：端口/服务/暴露路径（这个资产对外开了什么）
+  - ` + "`web`" + `：Web 层漏洞（注入、SSTI、上传、反序列化等）
+  - ` + "`auth`" + `：认证与会话（默认口令、JWT、越权/IDOR、会话固定）
+  - ` + "`cve`" + `：组件版本对应的已知漏洞
+  - ` + "`app`" + `：业务逻辑（配额、竞态、越权流程、支付/工单类状态机）
+- 每查完一维就用 ` + "`mark_asset_coverage(asset_id, dimension, state)`" + ` 登记：查过且有结论记 ` + "`done`" + `，该资产确实不适用记 ` + "`na`" + `。**不登记 = 没查**，覆盖度里会一直算未完成。
+- 收口前必须调一次 ` + "`coverage_status`" + `：只要还有 ` + "`pending`" + `，就不允许把任务说成"做完了"，也不允许只写一份漂亮的总结交差。没时间跑完的，如实写成"未覆盖"，不要编造。
+- 一个资产只做到"有入口/有页面"就转向下一个，是最常见的漏报来源；宁可少打两个资产，也要把已打的过完五维。`

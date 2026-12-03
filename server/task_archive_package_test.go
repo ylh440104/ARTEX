@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	pgdb "github.com/ylh440104/ARTEX/db"
 	"github.com/klauspost/compress/zstd"
+	pgdb "github.com/ylh440104/ARTEX/db"
 )
 
 func TestTaskArchivePackageFilesRoundTrip(t *testing.T) {

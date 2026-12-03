@@ -1384,3 +1384,16 @@ CREATE INDEX IF NOT EXISTS idx_notification_deliveries_batch
     ON notification_deliveries(batch_id) WHERE batch_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_notification_deliveries_channel
     ON notification_deliveries(channel_id, id DESC);
+
+-- 单资产五维覆盖度（surface/web/auth/cve/app）。批量扫描只产生候选，
+-- 单资产必须逐维过一遍；未过的资产不算收口（参考 dsh-redteam-mode）。
+CREATE TABLE IF NOT EXISTS asset_coverage_dims (
+    task_id    BIGINT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    asset_id   BIGINT NOT NULL,
+    dimension  TEXT NOT NULL CHECK (dimension IN ('surface','web','auth','cve','app')),
+    state      TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','done','na')),
+    note       TEXT NOT NULL DEFAULT '',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (task_id, asset_id, dimension)
+);
+CREATE INDEX IF NOT EXISTS idx_asset_cov_task_state ON asset_coverage_dims(task_id, state);

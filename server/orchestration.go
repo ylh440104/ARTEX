@@ -76,6 +76,8 @@ func (s *Server) orchestrationTools() []actool.CoreTool {
 		s.toolSearchWorkerTraces(),
 		s.toolGetTaskNodeDetail(),
 		s.toolUpdateFindingReport(),
+		s.toolMarkAssetCoverage(),
+		s.toolCoverageStatus(),
 		s.toolGetFindingTraffic(),
 		s.toolBindFindingTraffic(),
 	}
@@ -932,4 +934,86 @@ func (s *Server) seedAutoDefaultBindings() {
 		return
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
+}
+
+// toolMarkAssetCoverage 记录一个资产的一个维度结果。任务作用域取自运行目录，
+// 模型不能给别的任务记账。参考 dsh-redteam-mode 的单资产五维检查。
+func (s *Server) toolMarkAssetCoverage() actool.CoreTool {
+	return wrToolCtx("mark_asset_coverage",
+		"登记某个资产在某一维度的检查结果。五维：surface(端口/服务/路径面)、web(Web 漏洞)、auth(认证/会话/越权)、cve(已知组件漏洞)、app(业务逻辑)。state=done 表示已查并有结论，na 表示该资产不适用此维度。查完必须登记，否则覆盖度不完整。",
+		objSchema(map[string]any{
+			"asset_id":  map[string]any{"type": "integer", "description": "资产 id（list_assets / list_untested_assets 返回）"},
+			"dimension": map[string]any{"type": "string", "description": "surface | web | auth | cve | app"},
+			"state":     map[string]any{"type": "string", "description": "done | na | pending（重置为未完成）"},
+			"note":      strParam("结论或证据摘要（可选）"),
+		}, "asset_id", "dimension", "state"),
+		func(ctx context.Context, in json.RawMessage, tc *actool.ToolContext) (actool.Result, error) {
+			taskID := taskIDFromWorkingDir(workingDirOf(tc))
+			if taskID <= 0 {
+				return actool.Errorf("无法确定当前任务作用域，请在任务运行目录内调用"), nil
+			}
+			var a struct {
+				AssetID   int64  `json:"asset_id"`
+				Dimension string `json:"dimension"`
+				State     string `json:"state"`
+				Note      string `json:"note"`
+			}
+			if err := json.Unmarshal(in, &a); err != nil {
+				return actool.Errorf("参数解析失败: " + err.Error()), nil
+			}
+			if s.m.Assets() == nil {
+				return actool.Errorf("asset store 未启用"), nil
+			}
+			if err := s.m.Assets().SetAssetCoverage(ctx, taskID, a.AssetID, a.Dimension, a.State, a.Note); err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			prog, _ := s.m.Assets().AssetCoverageProgress(ctx, taskID)
+			if prog == nil {
+				return actool.Text(fmt.Sprintf("asset %d %s = %s", a.AssetID, a.Dimension, a.State)), nil
+			}
+			return actool.Text(fmt.Sprintf("asset %d %s = %s；覆盖度 %d/%d 格，仍有 %d 个资产未过完",
+				a.AssetID, a.Dimension, a.State, prog.Done, prog.Assets*len(db.CoverageDimensions), prog.OpenAssets)), nil
+		})
+}
+
+// toolCoverageStatus 读出当前任务的五维覆盖进度与待办资产。
+func (s *Server) toolCoverageStatus() actool.CoreTool {
+	return wrToolCtx("coverage_status",
+		"查看当前任务的单资产五维覆盖进度：已完成/总格数、还有哪些资产缺哪几维。收口前应确认没有 pending。",
+		objSchema(map[string]any{
+			"limit": map[string]any{"type": "integer", "description": "待办资产条数上限（默认 20）"},
+		}),
+		func(ctx context.Context, in json.RawMessage, tc *actool.ToolContext) (actool.Result, error) {
+			taskID := taskIDFromWorkingDir(workingDirOf(tc))
+			if taskID <= 0 {
+				return actool.Errorf("无法确定当前任务作用域，请在任务运行目录内调用"), nil
+			}
+			if s.m.Assets() == nil {
+				return actool.Errorf("asset store 未启用"), nil
+			}
+			var a struct {
+				Limit int `json:"limit"`
+			}
+			_ = json.Unmarshal(in, &a)
+			if a.Limit <= 0 {
+				a.Limit = 20
+			}
+			prog, err := s.m.Assets().AssetCoverageProgress(ctx, taskID)
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			pending, err := s.m.Assets().PendingCoverageAssets(ctx, taskID, a.Limit)
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			payload := map[string]any{
+				"assets":      prog.Assets,
+				"done_cells":  prog.Done,
+				"total_cells": prog.Assets * len(db.CoverageDimensions),
+				"open_assets": prog.OpenAssets,
+				"pending":     pending,
+			}
+			raw, _ := json.Marshal(payload)
+			return actool.Text(string(raw)), nil
+		})
 }
