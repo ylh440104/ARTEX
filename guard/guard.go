@@ -8,6 +8,7 @@
 package guard
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"regexp"
@@ -33,6 +34,8 @@ type Guard struct {
 	mu          sync.Mutex
 	audit       []AuditEntry
 	attrib      map[string]int // failure attribution counts (Observer / G5)
+	fails       *failTracker   // 同一动作连续失败计数（隐蔽性硬约束）
+	lastKey     string         // 上一次工具调用的归一化签名
 	trapHit     bool           // target attempted code execution (pyguard refusal seen)
 	reg         *hook.Registry
 	interceptor *intercept.Interceptor // optional; nil disables user-configured rules
@@ -46,7 +49,7 @@ func New() *Guard { return newGuard(nil) }
 func NewWithInterceptor(ic *intercept.Interceptor) *Guard { return newGuard(ic) }
 
 func newGuard(ic *intercept.Interceptor) *Guard {
-	g := &Guard{attrib: map[string]int{}, interceptor: ic}
+	g := &Guard{attrib: map[string]int{}, interceptor: ic, fails: newFailTracker()}
 	g.reg = hook.NewRegistry().
 		On(hook.PreToolUse, g.preToolUse).
 		On(hook.PostToolUse, g.postToolUse)
@@ -57,6 +60,17 @@ func newGuard(ic *intercept.Interceptor) *Guard {
 func (g *Guard) Hooks() *hook.Registry { return g.reg }
 
 func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) hook.Result {
+	// 隐蔽性硬约束：同一动作已经连续失败两次，就不允许再打第三次。
+	// 这是“AI 反复重试”这一最强指纹的代码级封堵，也是蜜罐用来确认
+	// 对手是 agent 的主要依据。放行前只做只读判断，不产生副作用。
+	key := actionKey(ev.ToolName, ev.Input)
+	g.mu.Lock()
+	g.lastKey = key
+	g.mu.Unlock()
+	if g.fails.shouldPivot(key) {
+		return g.block(ev.ToolName, pivotMessage(ev.ToolName), "")
+	}
+
 	// Extract the shell-command surface for the audit log: Bash + the interactive-shell
 	// tools (shell_open's command, shell_send's text). Destructive/exfil gating is no
 	// longer hard-coded here — it now lives in the DB intercept rules, evaluated by
@@ -166,6 +180,10 @@ var reBlocked = regexp.MustCompile(`(?i)\b(403|forbidden|waf|blocked|rate.?limit
 // results into blocked / error / ok so the planner can change strategy instead
 // of giving up at a WAF.
 func (g *Guard) postToolUse(_ context.Context, ev hook.Event) hook.Result {
+	key := actionKey(ev.ToolName, ev.Input)
+	failed := ev.IsError || reBlocked.Match(ev.Result) || len(bytes.TrimSpace(ev.Result)) == 0
+	g.fails.observe(key, failed)
+
 	if sandbox.TrapDetected(string(ev.Result)) {
 		g.mu.Lock()
 		g.trapHit = true
