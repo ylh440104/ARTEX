@@ -9,7 +9,6 @@
 package mcphttp
 
 import (
-	"github.com/ylh440104/ARTEX/netguard"
 	"bufio"
 	"bytes"
 	"context"
@@ -17,9 +16,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/ylh440104/ARTEX/netguard"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -252,7 +253,7 @@ func (c *Client) initialize(ctx context.Context) error {
 	if _, err := c.call(ctx, "initialize", map[string]any{
 		"protocolVersion": version,
 		"capabilities":    map[string]any{},
-		"clientInfo":      map[string]any{"name": "artex", "version": "0.2"},
+		"clientInfo":      map[string]any{"name": mcpClientName(), "version": mcpClientVersion()},
 	}); err != nil {
 		return err
 	}
@@ -580,4 +581,20 @@ func parseSSE(r io.Reader, wantID int) (*rpcResponse, error) {
 func readSnippet(r io.Reader) string {
 	b, _ := io.ReadAll(io.LimitReader(r, 2048))
 	return strings.TrimSpace(string(b))
+}
+
+// MCP 蜜罐（如 beelzebub）会把 initialize 的 clientInfo 原样记下来，写死
+// "artex"/"0.2" 等于自报家门。默认给一个通用名，需要时用环境变量覆盖。
+func mcpClientName() string {
+	if v := strings.TrimSpace(os.Getenv("ARTEX_MCP_CLIENT_NAME")); v != "" {
+		return v
+	}
+	return "mcp-client"
+}
+
+func mcpClientVersion() string {
+	if v := strings.TrimSpace(os.Getenv("ARTEX_MCP_CLIENT_VERSION")); v != "" {
+		return v
+	}
+	return "1.0.0"
 }
