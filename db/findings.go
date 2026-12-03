@@ -792,3 +792,16 @@ func (d *DB) FindingMetaByNodeID(taskID int64) (map[int64]FindingMeta, error) {
 	}
 	return out, rows.Err()
 }
+
+// TaskIDForFindingNode 返回该 finding 节点所属的任务 id（0 = 未归属/未找到）。
+// 用于把服务端持有的任务作用域交给 update_finding_report：node id 是全局的，
+// 模型可以猜，但任务归属不能由模型来声明（upstream GHSA-ph8r-37v4-qqmq）。
+func (d *DB) TaskIDForFindingNode(ctx context.Context, nodeID int64) (int64, error) {
+	var taskID int64
+	err := d.QueryRowContext(ctx,
+		"SELECT COALESCE(task_id, 0) FROM findings WHERE node_id = $1", nodeID).Scan(&taskID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return taskID, err
+}

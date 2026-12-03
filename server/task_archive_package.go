@@ -15,8 +15,8 @@ import (
 	"strconv"
 	"strings"
 
-	pgdb "github.com/ylh440104/ARTEX/db"
 	"github.com/klauspost/compress/zstd"
+	pgdb "github.com/ylh440104/ARTEX/db"
 )
 
 const (
@@ -96,6 +96,18 @@ func stageTaskArchiveFiles(dataDir string, archiveID int64, taskID string, explo
 	if raw, err := os.ReadFile(journalPath); err == nil {
 		if err := json.Unmarshal(raw, &stage.journal); err != nil {
 			return nil, fmt.Errorf("read task archive staging journal: %w", err)
+		}
+		// 伪造的 journal 可以让 root 服务把任意路径当 Source 搬走
+		// （upstream GHSA-fqvh-fxhq-4wxf）。恢复前先校验每条记录：
+		// Source 只能落在本任务目录或 transcripts 目录内，Relative 必须留在 payload。
+		allowed := []string{
+			filepath.Join(dataDir, "tasks", taskID),
+			filepath.Join(dataDir, "transcripts"),
+		}
+		for _, mv := range stage.journal.Moves {
+			if err := validateArchiveMove(mv, stage.payload, allowed); err != nil {
+				return nil, err
+			}
 		}
 		// The journal is written before the first rename, so its presence does not mean
 		// the payload is complete: a previous round may have failed mid-loop with a

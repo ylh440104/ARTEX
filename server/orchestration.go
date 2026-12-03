@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ylh440104/ARTEX/agent"
-	"github.com/ylh440104/ARTEX/db"
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/ylh440104/ARTEX/agent"
+	"github.com/ylh440104/ARTEX/db"
 )
 
 // jsonResult marshals v to a JSON tool result.
@@ -424,14 +424,16 @@ func (s *Server) toolGetTaskNodeDetail() actool.CoreTool {
 // finding node id). The write (SetFindingReportByNodeID) is keyed by node_id and
 // task-agnostic, so this host tool needs no task_id / exploration store.
 func (s *Server) toolUpdateFindingReport() actool.CoreTool {
-	return wrTool("update_finding_report",
+	// 用带 ToolContext 的变体：任务作用域必须从运行目录（服务端持有）推导，
+	// 不能让模型用 finding_id 声明跨任务写（upstream GHSA-ph8r-37v4-qqmq）。
+	return wrToolCtx("update_finding_report",
 		"为已登记的漏洞写入/更新【详细报告】(Markdown 全文,整段覆盖旧内容)。finding_id 传 report_finding 返回的那个 id(\"finding recorded: <id>\" 里的数字)。报告建议包含:漏洞概述、影响与危害、复现步骤、证据/PoC、修复建议。",
 		objSchema(map[string]any{
 			"finding_id":       map[string]any{"type": "integer", "description": "目标漏洞 id(report_finding 返回的 id)"},
 			"report":           strParam("详细报告全文,Markdown 格式"),
 			"evidence_version": map[string]any{"type": "integer", "description": "get_finding_traffic 返回的证据 version；用于防止报告覆盖新的证据变更"},
 		}, "finding_id", "report"),
-		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
+		func(ctx context.Context, in json.RawMessage, tc *actool.ToolContext) (actool.Result, error) {
 			var a struct {
 				EvidenceVersion *int64          `json:"evidence_version"`
 				FindingID       json.RawMessage `json:"finding_id"`
@@ -441,6 +443,19 @@ func (s *Server) toolUpdateFindingReport() actool.CoreTool {
 			nodeID := parseProfileID(a.FindingID) // 复用「数字或数字字符串」解析
 			if nodeID <= 0 {
 				return actool.Errorf("finding_id 无效"), nil
+			}
+			// 任务作用域取自运行目录（服务端持有），模型无法用 finding_id 声明跨任务写。
+			// upstream GHSA-ph8r-37v4-qqmq：node id 是全局的，缺这层校验就能覆盖别人的报告。
+			scopeTaskID := taskIDFromWorkingDir(workingDirOf(tc))
+			if scopeTaskID <= 0 {
+				return actool.Errorf("无法确定当前任务作用域，拒绝写入（请在该任务的运行目录内调用）"), nil
+			}
+			ownerTaskID, oerr := s.m.pg.TaskIDForFindingNode(ctx, nodeID)
+			if oerr != nil {
+				return actool.Errorf("校验 finding 归属失败: " + oerr.Error()), nil
+			}
+			if ownerTaskID > 0 && ownerTaskID != scopeTaskID {
+				return actool.Errorf(fmt.Sprintf("finding_id=%d 属于其他任务，拒绝跨任务写入", nodeID)), nil
 			}
 			n, err := s.m.pg.SetFindingReportVersionByNodeID(ctx, nodeID, a.Report, a.EvidenceVersion)
 			if err != nil {

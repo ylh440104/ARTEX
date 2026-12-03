@@ -63,6 +63,9 @@ var reservedWorkspacePrefixes = []string{
 	"traffic/_blobs",
 	"traffic/_index",
 	"traffic/_delete_staging",
+	// 存档 staging 目录里有 journal.json：root 服务会照它搬文件。允许工作区写入
+	// 等于把“任意路径搬运”的开关交给调用方（upstream GHSA-fqvh-fxhq-4wxf）。
+	"archives/tasks/.staging",
 }
 
 func isReservedWorkspacePath(rel string) bool {
