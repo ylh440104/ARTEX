@@ -19,6 +19,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Autumn-27/norma/llm"
+	actool "github.com/Autumn-27/norma/tool"
+	"github.com/Autumn-27/norma/transcript"
 	"github.com/ylh440104/ARTEX/agent"
 	"github.com/ylh440104/ARTEX/db"
 	"github.com/ylh440104/ARTEX/intercept"
@@ -26,9 +29,6 @@ import (
 	"github.com/ylh440104/ARTEX/llmrec"
 	"github.com/ylh440104/ARTEX/report"
 	"github.com/ylh440104/ARTEX/traffic"
-	"github.com/Autumn-27/norma/llm"
-	actool "github.com/Autumn-27/norma/tool"
-	"github.com/Autumn-27/norma/transcript"
 )
 
 // BuildVersion is the backend application version, injected from cmd/artex at
@@ -43,8 +43,8 @@ type Server struct {
 	engine *Engine
 	ctx    context.Context
 
-	skillDir string // root directory for skill subdirectories
-	jwtKey   []byte // HS256 signing key loaded from / generated into dataDir/jwt.key
+	skillDir   string // root directory for skill subdirectories
+	jwtKey     []byte // HS256 signing key loaded from / generated into dataDir/jwt.key
 	loginLimit *loginLimiter
 
 	// concMu serializes concurrency-cap decisions (admission + reconcile) so a
@@ -3873,6 +3873,7 @@ func (s *Server) getReport(w http.ResponseWriter, r *http.Request) {
 	md := report.Markdown(report.Input{
 		Title: t.Description, Goal: t.Goal, GeneratedAt: time.Now(),
 		AssetCounts: counts, Findings: findings,
+		DeceptionHits: t.Guard.DeceptionHits(),
 	})
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 	w.WriteHeader(200)

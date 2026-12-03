@@ -19,6 +19,9 @@ type Input struct {
 	GeneratedAt time.Time
 	AssetCounts map[string]int
 	Findings    []*db.Node
+	// DeceptionHits 是"疑似欺骗环境"的命中次数（无限迷宫 / 请求预算耗尽）。
+	// 大于 0 时报告顶部会给出明确警示：本次结论可能建立在对方构造的环境上。
+	DeceptionHits int
 }
 
 type findingView struct {
@@ -51,6 +54,12 @@ func Markdown(in Input) string {
 	fmt.Fprintf(&b, "# 渗透测试报告 — %s\n\n", nz(in.Title, "未命名任务"))
 	fmt.Fprintf(&b, "- **任务目标**：%s\n", nz(in.Goal, "（未指定）"))
 	fmt.Fprintf(&b, "- **生成时间**：%s\n\n", in.GeneratedAt.Format("2006-01-02 15:04:05"))
+
+	if in.DeceptionHits > 0 {
+		fmt.Fprintf(&b, "> ⚠️ **疑似欺骗环境**：本次运行触发 %d 次停滞/迷宫拦截（路径自相似、深度异常或单主机请求超预算）。\n", in.DeceptionHits)
+		b.WriteString("> 这通常意味着目标在主动构造环境拖住 agent。请把下面的每条结论都当作**待人工复核**：\n")
+		b.WriteString("> 尤其是凭据、备份、内网拓扑这类“看起来很有价值”的产出，可能是对方喂的诱饵。\n\n")
+	}
 
 	// summary
 	fmt.Fprintf(&b, "## 摘要\n\n")

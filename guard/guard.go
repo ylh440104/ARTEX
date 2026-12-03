@@ -36,6 +36,7 @@ type Guard struct {
 	attrib      map[string]int // failure attribution counts (Observer / G5)
 	fails       *failTracker   // 同一动作连续失败计数（隐蔽性硬约束）
 	budget      *hostBudget    // 单任务对同一 host 的请求预算（防无限迷宫）
+	deception   int            // 疑似欺骗环境的命中次数（迷宫/预算）
 	lastKey     string         // 上一次工具调用的归一化签名
 	trapHit     bool           // target attempted code execution (pyguard refusal seen)
 	reg         *hook.Registry
@@ -71,6 +72,9 @@ func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) hook.Result {
 	}
 	// 停滞门禁：无限迷宫与“打不动还一直打”都要在这里截断（200 也算信号）。
 	if blocked, msg := g.stagnationGate(ev.ToolName, commandOf(ev.Input)); blocked {
+		g.mu.Lock()
+		g.deception++
+		g.mu.Unlock()
 		return g.block(ev.ToolName, msg, commandOf(ev.Input))
 	}
 	key := actionKey(ev.ToolName, ev.Input)
@@ -266,3 +270,17 @@ func (g *Guard) Audit() []AuditEntry {
 	copy(out, g.audit)
 	return out
 }
+
+// DeceptionHits 返回疑似欺骗环境的命中次数（无限迷宫 / 超预算）。
+// 用来在报告里显式标注“该目标可能是诱捕环境”，避免把对方喂的数据当结论。
+func (g *Guard) DeceptionHits() int {
+	if g == nil {
+		return 0
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.deception
+}
+
+// DeceptionSuspected 是 DeceptionHits 的布尔形式。
+func (g *Guard) DeceptionSuspected() bool { return g.DeceptionHits() > 0 }

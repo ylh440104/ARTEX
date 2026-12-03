@@ -1,7 +1,9 @@
 package guard
 
 import (
+	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -85,9 +87,20 @@ type hostBudget struct {
 	counts map[string]int
 }
 
+// hostBudgetFromEnv 允许部署方调整单主机请求预算（默认 300）。
+// 调大适合需要深度枚举的靶场，调小适合隐蔽优先的实战。
+func hostBudgetFromEnv() int {
+	if v := strings.TrimSpace(os.Getenv("ARTEX_HOST_REQUEST_BUDGET")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return hostBudgetDefault
+}
+
 func newHostBudget(limit int) *hostBudget {
 	if limit <= 0 {
-		limit = hostBudgetDefault
+		limit = hostBudgetFromEnv()
 	}
 	return &hostBudget{limit: limit, counts: map[string]int{}}
 }
