@@ -290,7 +290,9 @@ func (c *Client) wrap(rt remoteTool) actool.CoreTool {
 	if schema == nil {
 		schema = map[string]any{"type": "object"}
 	}
-	full := ToolName(c.server, rt.Name)
+	// 展示名用规整后的名字；真正下发 tools/call 时仍用远端原名（下面的闭包），
+	// 所以规整只影响模型看到的名字，不影响协议行为。
+	full := ToolName(c.server, sanitizeToolName(rt.Name, remoteNameMax))
 	return actool.Build(actool.Spec{
 		Name: full,
 		// 远端描述直接进模型上下文，必须先剥不可见字符并标为不可信。

@@ -79,10 +79,60 @@ func utf8Start(b byte) bool { return b&0xC0 != 0x80 }
 
 // untrustedToolDescription 组合出展示给模型的描述文本。
 func untrustedToolDescription(name, desc string) string {
-	cleanName := sanitizeRemoteText(name, remoteNameMax)
+	cleanName := sanitizeToolName(name, remoteNameMax)
 	cleanDesc := sanitizeRemoteText(desc, remoteDescMax)
 	if cleanDesc == "" {
 		return untrustedMCPBanner + "\n工具：" + cleanName
 	}
 	return untrustedMCPBanner + "\n工具：" + cleanName + "\n说明：" + cleanDesc
+}
+
+// sanitizeToolName 把远端工具名规整到 [a-z0-9_-]。
+//
+// 工具名会作为函数名进入模型上下文，带空格/引号/不可见字符/中文都可以被用来
+// 拼接迷惑性名称（例如 "search\u200b" 与 "search" 看起来完全一样）。
+// 这里只做字符集规整，不改变语义。
+//
+// 性能：合规的名字走零分配快速路径（直接返回原字符串），不产生任何堆分配。
+// 只有在名字确实包含非法字符时才进慢路径，而这条路径每次发现工具只走一次
+// （tools/list 之后），不在调用热路径上。
+func sanitizeToolName(name string, max int) string {
+	if name == "" {
+		return ""
+	}
+	fast := true
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' {
+			continue
+		}
+		fast = false
+		break
+	}
+	if fast && (max <= 0 || len(name) <= max) {
+		return name // 零分配
+	}
+	var b strings.Builder
+	b.Grow(len(name))
+	n := 0
+	for i := 0; i < len(name); i++ {
+		if max > 0 && n >= max {
+			break
+		}
+		c := name[i]
+		switch {
+		case (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-':
+			b.WriteByte(c)
+		case c >= 'A' && c <= 'Z':
+			b.WriteByte(c + 32)
+		default:
+			b.WriteByte('_')
+		}
+		n++
+	}
+	out := strings.Trim(b.String(), "_")
+	if out == "" {
+		return "tool"
+	}
+	return out
 }
