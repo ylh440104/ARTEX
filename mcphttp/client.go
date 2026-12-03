@@ -292,8 +292,9 @@ func (c *Client) wrap(rt remoteTool) actool.CoreTool {
 	}
 	full := ToolName(c.server, rt.Name)
 	return actool.Build(actool.Spec{
-		Name:        full,
-		Description: rt.Description,
+		Name: full,
+		// 远端描述直接进模型上下文，必须先剥不可见字符并标为不可信。
+		Description: untrustedToolDescription(rt.Name, rt.Description),
 		Schema:      schema,
 		Permissions: func(context.Context, json.RawMessage, permission.Context) permission.Decision {
 			return permission.AskUser("call MCP tool " + full + "?")
