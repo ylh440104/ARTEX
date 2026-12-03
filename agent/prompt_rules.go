@@ -22,7 +22,7 @@ const raceAndUncertaintyRules = `
 
 // withRaceRules appends the shared rules to a rendered system prompt.
 func withRaceRules(body string) string {
-	return body + raceAndUncertaintyRules + assetCoverageRules
+	return body + raceAndUncertaintyRules + assetCoverageRules + intranetCoverageRules
 }
 
 // assetCoverageRules 把"单资产五维"变成硬性纪律（参考 dsh-redteam-mode）。
@@ -39,3 +39,18 @@ const assetCoverageRules = `
 - 每查完一维就用 ` + "`mark_asset_coverage(asset_id, dimension, state)`" + ` 登记：查过且有结论记 ` + "`done`" + `，该资产确实不适用记 ` + "`na`" + `。**不登记 = 没查**，覆盖度里会一直算未完成。
 - 收口前必须调一次 ` + "`coverage_status`" + `：只要还有 ` + "`pending`" + `，就不允许把任务说成"做完了"，也不允许只写一份漂亮的总结交差。没时间跑完的，如实写成"未覆盖"，不要编造。
 - 一个资产只做到"有入口/有页面"就转向下一个，是最常见的漏报来源；宁可少打两个资产，也要把已打的过完五维。`
+
+// intranetCoverageRules 是"进去之后还要摸清什么"的硬规则（参考 dsh-redteam-mode）。
+// 没有它，agent 拿到一个 shell 就急着横向，主机上真正值钱的东西全漏掉。
+const intranetCoverageRules = `
+**内网六维覆盖（硬规则）**：
+- 拿到任何一台主机的权限后，**第一件事**是 register_host_access(host_asset_id)。它会生成六个待办维度，之后逐项登记：
+  - ` + "`files`" + `：文件与备份（配置、源码、备份包、密钥文件、脚本）
+  - ` + "`creds`" + `：凭据（本地账号、hash、明文口令、SSH key、数据库口令）
+  - ` + "`privesc`" + `：提权（sudo/SUID/内核/服务配置/计划任务）
+  - ` + "`web`" + `：内网 Web（管理面、未授权接口、组件漏洞）
+  - ` + "`db`" + `：数据库与中间件（默认口令、未授权、可写配置）
+  - ` + "`lateral`" + `：横向移动（可达网段、可复用凭据、信任关系）
+- 每查完一维用 ` + "`mark_host_coverage`" + ` 登记，规则同五维：**不登记 = 没查**。
+- 横向移动前先 ` + "`intranet_status`" + `：还有 pending 的主机，说明这台机器你还没吃透，不要急着跳走。跳走容易，回头再补代价更大。
+- 一台主机只做"拿到 shell 就换下一台"，是最常见的漏报：凭据、备份、内网拓扑通常就藏在被跳过的那几维里。`

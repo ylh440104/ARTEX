@@ -1397,3 +1397,16 @@ CREATE TABLE IF NOT EXISTS asset_coverage_dims (
     PRIMARY KEY (task_id, asset_id, dimension)
 );
 CREATE INDEX IF NOT EXISTS idx_asset_cov_task_state ON asset_coverage_dims(task_id, state);
+
+-- 内网覆盖度：拿到主机权限后要逐项过的六维（files/creds/privesc/web/db/lateral）。
+-- 未完成的会持续回到待办队列（参考 dsh-redteam-mode）。
+CREATE TABLE IF NOT EXISTS host_coverage (
+    task_id       BIGINT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    host_asset_id BIGINT NOT NULL,
+    dimension     TEXT NOT NULL CHECK (dimension IN ('files','creds','privesc','web','db','lateral')),
+    state         TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','done','na')),
+    note          TEXT NOT NULL DEFAULT '',
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (task_id, host_asset_id, dimension)
+);
+CREATE INDEX IF NOT EXISTS idx_host_cov_task_state ON host_coverage(task_id, state);

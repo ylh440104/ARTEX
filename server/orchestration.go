@@ -78,6 +78,9 @@ func (s *Server) orchestrationTools() []actool.CoreTool {
 		s.toolUpdateFindingReport(),
 		s.toolMarkAssetCoverage(),
 		s.toolCoverageStatus(),
+		s.toolRegisterHostAccess(),
+		s.toolMarkHostCoverage(),
+		s.toolIntranetStatus(),
 		s.toolGetFindingTraffic(),
 		s.toolBindFindingTraffic(),
 	}
@@ -1012,6 +1015,123 @@ func (s *Server) toolCoverageStatus() actool.CoreTool {
 				"total_cells": prog.Assets * len(db.CoverageDimensions),
 				"open_assets": prog.OpenAssets,
 				"pending":     pending,
+			}
+			raw, _ := json.Marshal(payload)
+			return actool.Text(string(raw)), nil
+		})
+}
+
+// toolRegisterHostAccess 在拿到主机权限时补齐六维待办。
+func (s *Server) toolRegisterHostAccess() actool.CoreTool {
+	return wrToolCtx("register_host_access",
+		"拿到一台主机的权限（shell / RDP / 数据库 / WebShell 等）后立即调用：为该主机生成内网六维待办（files/creds/privesc/web/db/lateral）。幂等，重复调用不会重置已完成的项。",
+		objSchema(map[string]any{
+			"host_asset_id": map[string]any{"type": "integer", "description": "被拿下主机的资产 id"},
+			"note":          strParam("怎么拿到的（一句话，可选）"),
+		}, "host_asset_id"),
+		func(ctx context.Context, in json.RawMessage, tc *actool.ToolContext) (actool.Result, error) {
+			taskID := taskIDFromWorkingDir(workingDirOf(tc))
+			if taskID <= 0 {
+				return actool.Errorf("无法确定当前任务作用域，请在任务运行目录内调用"), nil
+			}
+			if s.m.Assets() == nil {
+				return actool.Errorf("asset store 未启用"), nil
+			}
+			var a struct {
+				HostAssetID int64  `json:"host_asset_id"`
+				Note        string `json:"note"`
+			}
+			if err := json.Unmarshal(in, &a); err != nil {
+				return actool.Errorf("参数解析失败: " + err.Error()), nil
+			}
+			n, err := s.m.Assets().RegisterHostAccess(ctx, taskID, a.HostAssetID, a.Note)
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			if n == 0 {
+				return actool.Text(fmt.Sprintf("host %d 的六维待办已存在，无需重复登记", a.HostAssetID)), nil
+			}
+			return actool.Text(fmt.Sprintf("host %d 已生成 %d 个待办维度：%s",
+				a.HostAssetID, n, strings.Join(db.HostCoverageDimensions, "/"))), nil
+		})
+}
+
+// toolMarkHostCoverage 登记内网某一维的结果。
+func (s *Server) toolMarkHostCoverage() actool.CoreTool {
+	return wrToolCtx("mark_host_coverage",
+		"登记某台已拿下主机在某一内网维度的结果。维度：files(文件/备份)、creds(凭据)、privesc(提权)、web(内网 Web)、db(数据库/中间件)、lateral(横向移动)。done=查过有结论，na=该主机不适用。",
+		objSchema(map[string]any{
+			"host_asset_id": map[string]any{"type": "integer", "description": "主机资产 id"},
+			"dimension":     map[string]any{"type": "string", "description": "files | creds | privesc | web | db | lateral"},
+			"state":         map[string]any{"type": "string", "description": "done | na | pending"},
+			"note":          strParam("结论或证据摘要（可选）"),
+		}, "host_asset_id", "dimension", "state"),
+		func(ctx context.Context, in json.RawMessage, tc *actool.ToolContext) (actool.Result, error) {
+			taskID := taskIDFromWorkingDir(workingDirOf(tc))
+			if taskID <= 0 {
+				return actool.Errorf("无法确定当前任务作用域，请在任务运行目录内调用"), nil
+			}
+			if s.m.Assets() == nil {
+				return actool.Errorf("asset store 未启用"), nil
+			}
+			var a struct {
+				HostAssetID int64  `json:"host_asset_id"`
+				Dimension   string `json:"dimension"`
+				State       string `json:"state"`
+				Note        string `json:"note"`
+			}
+			if err := json.Unmarshal(in, &a); err != nil {
+				return actool.Errorf("参数解析失败: " + err.Error()), nil
+			}
+			if err := s.m.Assets().SetHostCoverage(ctx, taskID, a.HostAssetID, a.Dimension, a.State, a.Note); err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			prog, _ := s.m.Assets().HostCoverageProgressFor(ctx, taskID)
+			if prog == nil {
+				return actool.Text(fmt.Sprintf("host %d %s = %s", a.HostAssetID, a.Dimension, a.State)), nil
+			}
+			return actool.Text(fmt.Sprintf("host %d %s = %s；内网覆盖 %d/%d 格，仍有 %d 台主机未过完",
+				a.HostAssetID, a.Dimension, a.State, prog.Done, prog.Hosts*len(db.HostCoverageDimensions), prog.OpenHosts)), nil
+		})
+}
+
+// toolIntranetStatus 读出内网覆盖度与待办主机。
+func (s *Server) toolIntranetStatus() actool.CoreTool {
+	return wrToolCtx("intranet_status",
+		"查看内网覆盖度：已拿下主机数、六维完成情况、还有哪些主机缺哪几维。横向移动前先看这里，避免在同一台主机上来回打转。",
+		objSchema(map[string]any{
+			"limit": map[string]any{"type": "integer", "description": "待办主机条数上限（默认 20）"},
+		}),
+		func(ctx context.Context, in json.RawMessage, tc *actool.ToolContext) (actool.Result, error) {
+			taskID := taskIDFromWorkingDir(workingDirOf(tc))
+			if taskID <= 0 {
+				return actool.Errorf("无法确定当前任务作用域，请在任务运行目录内调用"), nil
+			}
+			if s.m.Assets() == nil {
+				return actool.Errorf("asset store 未启用"), nil
+			}
+			var a struct {
+				Limit int `json:"limit"`
+			}
+			_ = json.Unmarshal(in, &a)
+			if a.Limit <= 0 {
+				a.Limit = 20
+			}
+			prog, err := s.m.Assets().HostCoverageProgressFor(ctx, taskID)
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			pending, err := s.m.Assets().PendingHostCoverageItems(ctx, taskID, a.Limit)
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			payload := map[string]any{
+				"hosts":         prog.Hosts,
+				"done_cells":    prog.Done,
+				"total_cells":   prog.Hosts * len(db.HostCoverageDimensions),
+				"open_hosts":    prog.OpenHosts,
+				"pending":       pending,
+				"dimension_doc": db.HostCoverageDimensionDoc,
 			}
 			raw, _ := json.Marshal(payload)
 			return actool.Text(string(raw)), nil
