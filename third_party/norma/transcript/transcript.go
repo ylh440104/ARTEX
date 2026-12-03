@@ -77,7 +77,10 @@ func (s *Store) Append(path string, recs ...Record) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	// 0o600：transcripts 里有声明的测试凭据与完整 curl -u 命令。沙箱 uid 是
+	// 另一个身份，若留 0644，它读一个任务的记录就能拿到别的客户端的密钥。
+	// upstream GHSA-9fqx-7xv3-gj58 的第二条链路。
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}

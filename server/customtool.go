@@ -524,12 +524,38 @@ func identity(s string) string { return s }
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // renderTemplate replaces {name} placeholders with each param's rendered value.
+//
+// 单次扫描，不迭代已替换的内容。upstream GHSA-fcx3-hv8m-jq46：
+// 旧实现按参数逐个 strings.ReplaceAll，某个参数的值可以包含另一个参数的
+// 占位符（例如 target={mode}），下一轮就被展开到已加好引号的位置里，
+// 把 shellQuote 的引号打断，于是注入成功。单次扫描从根本上消除这条链。
 func renderTemplate(tmpl string, params map[string]any, quote func(string) string) string {
-	out := tmpl
-	for k, v := range params {
-		out = strings.ReplaceAll(out, "{"+k+"}", quote(valToStr(v)))
+	var b strings.Builder
+	for i := 0; i < len(tmpl); {
+		open := strings.IndexByte(tmpl[i:], '{')
+		if open < 0 {
+			b.WriteString(tmpl[i:])
+			break
+		}
+		b.WriteString(tmpl[i : i+open])
+		rest := tmpl[i+open:]
+		closed := strings.IndexByte(rest, '}')
+		if closed < 0 {
+			b.WriteString(rest)
+			break
+		}
+		name := rest[1:closed]
+		if v, ok := params[name]; ok && name != "" {
+			b.WriteString(quote(valToStr(v)))
+			i += open + closed + 1
+			continue
+		}
+		// 未定义的占位符：原样保留 '{'，从下一个字符继续扫描，
+		// 避免把后面的合法占位符一起吞掉。
+		b.WriteString("{")
+		i += open + 1
 	}
-	return out
+	return b.String()
 }
 
 // valToStr renders a param value: scalars as-is, arrays/objects as compact JSON.

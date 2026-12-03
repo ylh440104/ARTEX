@@ -149,6 +149,17 @@ func sandboxEnvFor(extra []string, uid, gid int, roots []string) []string {
 	if home == "" {
 		home = "/tmp"
 	}
+	// 每个任务一个 HOME：多个任务共享同一个可写 HOME 时，任何一次任务都能在里面
+	// 植 .pth / .curlrc 这类启动钩子，随后在别的任务里执行（upstream
+	// GHSA-9fqx-7xv3-gj58 的第三条链路）。任务级 uid 已由调用方传入，用它派生。
+	if uid > 0 {
+		scoped := home + "/u" + strconv.Itoa(uid)
+		if err := os.MkdirAll(scoped, 0o700); err == nil {
+			_ = os.Chmod(scoped, 0o700)
+			_ = os.Chown(scoped, uid, gid)
+			home = scoped
+		}
+	}
 	out := make([]string, 0, 32)
 	seen := make(map[string]bool, 32)
 	add := func(k, v string) {
