@@ -35,6 +35,7 @@ type Guard struct {
 	audit       []AuditEntry
 	attrib      map[string]int // failure attribution counts (Observer / G5)
 	fails       *failTracker   // 同一动作连续失败计数（隐蔽性硬约束）
+	budget      *hostBudget    // 单任务对同一 host 的请求预算（防无限迷宫）
 	lastKey     string         // 上一次工具调用的归一化签名
 	trapHit     bool           // target attempted code execution (pyguard refusal seen)
 	reg         *hook.Registry
@@ -49,7 +50,7 @@ func New() *Guard { return newGuard(nil) }
 func NewWithInterceptor(ic *intercept.Interceptor) *Guard { return newGuard(ic) }
 
 func newGuard(ic *intercept.Interceptor) *Guard {
-	g := &Guard{attrib: map[string]int{}, interceptor: ic, fails: newFailTracker()}
+	g := &Guard{attrib: map[string]int{}, interceptor: ic, fails: newFailTracker(), budget: newHostBudget(0)}
 	g.reg = hook.NewRegistry().
 		On(hook.PreToolUse, g.preToolUse).
 		On(hook.PostToolUse, g.postToolUse)
@@ -66,6 +67,10 @@ func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) hook.Result {
 	g.noteCanary(ev.ToolName, commandOf(ev.Input))
 	// 隧道/监听门禁：对外监听必须带认证或绑定回环（参考 dsh-redteam-mode 的约束）。
 	if blocked, msg := g.tunnelGate(ev.ToolName, commandOf(ev.Input)); blocked {
+		return g.block(ev.ToolName, msg, commandOf(ev.Input))
+	}
+	// 停滞门禁：无限迷宫与“打不动还一直打”都要在这里截断（200 也算信号）。
+	if blocked, msg := g.stagnationGate(ev.ToolName, commandOf(ev.Input)); blocked {
 		return g.block(ev.ToolName, msg, commandOf(ev.Input))
 	}
 	key := actionKey(ev.ToolName, ev.Input)

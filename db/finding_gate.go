@@ -13,6 +13,9 @@ const SingleSourceMarker = "〔artex: 单源声明，未绑定可复现流量，
 // Binding traffic proves reproducibility, so it needs no marker; everything else
 // gets the marker exactly once.
 func PrepareConsideredEvidence(evidence string, hasTraffic bool) string {
+	// 先剥掉目标注入的不可见标记：报告一旦公开，这些字符会把“谁带出去的”
+	// 一起带出去（参考 CLD 的 ZERO_WIDTH_ECHO 归因编码）。
+	evidence, _ = StripTracingMarks(evidence)
 	if hasTraffic || strings.Contains(evidence, SingleSourceMarker) {
 		return evidence
 	}
