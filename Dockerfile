@@ -42,6 +42,15 @@ COPY docker/bin/git /usr/bin/git
 COPY docker/bin/pip /usr/local/bin/pip3
 COPY docker/bin/pip /usr/local/bin/pip
 RUN chmod 755 /usr/bin/git /usr/local/bin/pip3 /usr/local/bin/pip
+# 攻击工具 UA 包装：蓝队把 nuclei/sqlmap/ffuf 等 UA 记为 50 分（叠加突发即过阈值），
+# 这里只做“未显式指定时补浏览器 UA”，显式 UA 原样透传。ARTEX_UA_SHIM=off 可关。
+COPY docker/bin/ua-shim /opt/artex-ua-shim
+COPY docker/install-ua-shim.sh /opt/install-ua-shim.sh
+RUN chmod 755 /opt/artex-ua-shim /opt/install-ua-shim.sh \
+    && /opt/install-ua-shim.sh || true
+# 注意：运行镜像里没有 Go 工具链，不在这里安装 nuclei/ffuf。
+# 它们由部署方自行装入（或在 Dockerfile.bench 里加），启动时再由
+# install-ua-shim.sh 自动包装成带浏览器 UA 的 shim。
 # 沙箱 uid 没有特权，但 SYN 扫描仍需要 raw socket：只给 nmap 这一个二进制
 # 文件能力，而不是把 CAP_NET_RAW 留在每个子进程上。
 RUN setcap cap_net_raw+ep /usr/bin/nmap 2>/dev/null || true

@@ -1,0 +1,70 @@
+#!/bin/sh
+# 攻击工具的 User-Agent 包装器。
+#
+# 蓝队检测器（如 root-justice 里"攻击性工具 UA = 50 分"）会直接认出
+# nuclei/sqlmap/ffuf/dalfox/katana/bbot 的默认 UA；50 分再叠加一次突发（30）
+# 就越过判定阈值，触发 429 / tarpit，等于把工具链名字主动报给对方。
+#
+# 这里做两件事：
+#   1. 若调用方没有显式指定 UA，补一个常见浏览器 UA；
+#   2. 显式指定时原样透传（工具作者/操作者的意图优先）。
+#
+# 覆盖方式：
+#   ARTEX_TOOL_USER_AGENT      统一固定值
+#   ARTEX_UA_SHIM=off          关闭包装（需要工具原始 UA 时）
+
+set -u
+self="$(basename "$0")"
+real="${ARTEX_UA_REAL_DIR:-/usr/lib/artex}/$self.real"
+
+if [ ! -x "$real" ]; then
+    # 没装这个工具：保持原有报错语义。
+    echo "[artex] $self: not installed" >&2
+    exit 127
+fi
+
+if [ "${ARTEX_UA_SHIM:-on}" = "off" ]; then
+    exec "$real" "$@"
+fi
+
+ua="${ARTEX_TOOL_USER_AGENT:-}"
+if [ -z "$ua" ]; then
+    case $(( ${ARTEX_UA_SHIM_SEED:-$$} % 4 )) in
+    0) ua='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' ;;
+    1) ua='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15' ;;
+    2) ua='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36' ;;
+    *) ua='Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:129.0) Gecko/20100101 Firefox/129.0' ;;
+    esac
+fi
+
+# 各工具设置 UA 的写法不同，且必须放在子命令之前。
+has_ua=0
+for a in "$@"; do
+    case "$a" in
+    *user-agent* | *User-Agent* | *USER-AGENT* | -A | --useragent | --user-agent*) has_ua=1 ;;
+    esac
+done
+if [ "$has_ua" = "1" ]; then
+    exec "$real" "$@"
+fi
+
+case "$self" in
+nuclei)
+    exec "$real" -H "User-Agent: $ua" "$@"
+    ;;
+httpx)
+    exec "$real" -H "User-Agent: $ua" "$@"
+    ;;
+katana)
+    exec "$real" -H "User-Agent: $ua" "$@"
+    ;;
+dalfox | ffuf)
+    exec "$real" -H "User-Agent: $ua" "$@"
+    ;;
+sqlmap)
+    exec "$real" --user-agent="$ua" "$@"
+    ;;
+*)
+    exec "$real" "$@"
+    ;;
+esac

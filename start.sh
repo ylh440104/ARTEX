@@ -22,6 +22,11 @@ cd "$(dirname "$0")" || exit 1
 
 BIN=./artex
 [ -x "$BIN" ] || { echo "[artex] 找不到可执行文件 $BIN" >&2; exit 1; }
+# 启动时把已装的攻击工具换成 UA 包装器：蓝队检测器按工具 UA 记 50 分，
+# 叠加突发即过阈值触发 tarpit。未装的工具跳过；ARTEX_UA_SHIM=off 可关。
+if [ -x /opt/install-ua-shim.sh ] && [ "${ARTEX_UA_SHIM:-on}" != "off" ]; then
+	/opt/install-ua-shim.sh || true
+fi
 
 # 工具子进程沙箱：默认开启（镜像里把 AGENT_SANDBOX 设为 1）。
 # artex 本体仍以 root 运行（要绑定端口、写 /app/data、读 secrets），
