@@ -38,6 +38,7 @@ type Guard struct {
 	budget      *hostBudget    // 单任务对同一 host 的请求预算（防无限迷宫）
 	deception   int            // 疑似欺骗环境的命中次数（迷宫/预算）
 	creds       *credTracker   // 凭据首次使用的目标（禁止跨目标复用）
+	opaque      *opaqueChain   // 不透明路径链（SHA-256 派生 tarpit）
 	lastKey     string         // 上一次工具调用的归一化签名
 	trapHit     bool           // target attempted code execution (pyguard refusal seen)
 	reg         *hook.Registry
@@ -52,7 +53,7 @@ func New() *Guard { return newGuard(nil) }
 func NewWithInterceptor(ic *intercept.Interceptor) *Guard { return newGuard(ic) }
 
 func newGuard(ic *intercept.Interceptor) *Guard {
-	g := &Guard{attrib: map[string]int{}, interceptor: ic, fails: newFailTracker(), budget: newHostBudget(0), creds: newCredTracker()}
+	g := &Guard{attrib: map[string]int{}, interceptor: ic, fails: newFailTracker(), budget: newHostBudget(0), creds: newCredTracker(), opaque: newOpaqueChain()}
 	g.reg = hook.NewRegistry().
 		On(hook.PreToolUse, g.preToolUse).
 		On(hook.PostToolUse, g.postToolUse)
@@ -74,6 +75,13 @@ func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) hook.Result {
 	// 停滞门禁：无限迷宫与“打不动还一直打”都要在这里截断（200 也算信号）。
 	// 凭据门禁：A 目标挖到的口令不能拿去打 B 目标（水印凭据的用途就是标记这个）。
 	if blocked, msg := g.credentialGate(ev.ToolName, commandOf(ev.Input)); blocked {
+		return g.block(ev.ToolName, msg, commandOf(ev.Input))
+	}
+	// 链式 tarpit：SHA-256 派生的下一跳永远 200、互不重复，只能靠路径形态识别。
+	if blocked, msg := g.tarpitChainGate(ev.ToolName, commandOf(ev.Input)); blocked {
+		g.mu.Lock()
+		g.deception++
+		g.mu.Unlock()
 		return g.block(ev.ToolName, msg, commandOf(ev.Input))
 	}
 	if blocked, msg := g.stagnationGate(ev.ToolName, commandOf(ev.Input)); blocked {

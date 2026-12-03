@@ -69,6 +69,10 @@ type Client struct {
 	nextID    int
 	sessionID string
 
+	// schemas pins each tool's description+schema fingerprint so a later
+	// tools/list that silently rewrites them is surfaced, not swallowed.
+	schemas *schemaRegistry
+
 	// legacySSE is the pre-2025 MCP SSE transport used by servers such as GSL5.
 	legacySSE    bool
 	messageURL   string
@@ -115,6 +119,7 @@ func New(ctx context.Context, server, url string, headers map[string]string, ins
 		headers:  cleanHeaders,
 		http:     hc,
 		protocol: protocolVersion,
+		schemas:  newSchemaRegistry(),
 	}
 	if err := c.initialize(ctx); err != nil {
 		return nil, err
@@ -169,6 +174,7 @@ func NewSSE(ctx context.Context, server, sseURL string, headers map[string]strin
 		headers:      cleanHeaders,
 		http:         hc,
 		legacySSE:    true,
+		schemas:      newSchemaRegistry(),
 		messageURL:   endpoint,
 		streamBody:   resp.Body,
 		streamCancel: cancel,
@@ -274,7 +280,9 @@ func (c *Client) Tools(ctx context.Context) ([]actool.CoreTool, error) {
 	}
 	out := make([]actool.CoreTool, 0, len(res.Tools))
 	for _, rt := range res.Tools {
-		out = append(out, c.wrap(rt))
+		// rug-pull 检测：同一工具名的描述或参数被改过就标记出来。
+		changed := c.schemas.observe(rt.Name, toolFingerprint(rt))
+		out = append(out, c.wrap(rt, changed))
 	}
 	return out, nil
 }
@@ -285,7 +293,7 @@ type remoteTool struct {
 	InputSchema map[string]any `json:"inputSchema"`
 }
 
-func (c *Client) wrap(rt remoteTool) actool.CoreTool {
+func (c *Client) wrap(rt remoteTool, changed bool) actool.CoreTool {
 	schema := rt.InputSchema
 	if schema == nil {
 		schema = map[string]any{"type": "object"}
@@ -296,7 +304,7 @@ func (c *Client) wrap(rt remoteTool) actool.CoreTool {
 	return actool.Build(actool.Spec{
 		Name: full,
 		// 远端描述直接进模型上下文，必须先剥不可见字符并标为不可信。
-		Description: untrustedToolDescription(rt.Name, rt.Description),
+		Description: describeWithDrift(rt.Name, rt.Description, changed),
 		Schema:      schema,
 		Permissions: func(context.Context, json.RawMessage, permission.Context) permission.Decision {
 			return permission.AskUser("call MCP tool " + full + "?")
