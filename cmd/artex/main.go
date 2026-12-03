@@ -67,6 +67,9 @@ func run() int {
 	// capture backend logs into the in-memory sink (still to stderr) so the /logs
 	// page can show a live log stream. Do this first, to catch startup logs too.
 	server.StartLogCapture()
+	// 安全/隐蔽开关已经有十几个，散在各包各自读环境变量；启动时打一行脱敏快照，
+	// 出问题时能直接回答“当时到底开了哪些”，不用再翻部署文档猜。
+	config.LogEffectiveSettings()
 
 	// Self-update bootstrap: swap in a staged binary, or count a post-swap boot
 	// attempt and roll back if the new build keeps dying. Must run before we open
