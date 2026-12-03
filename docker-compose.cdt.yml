@@ -1,0 +1,70 @@
+# 可选覆盖层：让执行器出站走 CDT 隧道
+#
+# 用法：
+#   docker compose -f docker-compose.secure.yml -f docker-compose.cdt.yml up -d
+#
+# 作用（是“统一出口”，不是“隐藏身份”）：
+#   - 执行器里所有工具流量经过 cdt_cli 的 SOCKS5（uTLS Chrome 模板）
+#   - 在一个点上做速率整形/分片/填充，便于按需压低突发特征
+#   - 受影响的链路可以整段切断，不影响别的任务
+#
+# 需要预先准备：
+#   1. 在服务器上跑 cdt_srv（见 cdt-tunnel 的 README）
+#   2. 把 secret.txt 放到 ./secrets/cdt/secret.txt（0600）
+#   3. 把服务端叶证书 SHA-256（小写 hex，无冒号）填进 CDT_PIN
+#
+# 不提供匿名保证：链路侧与部署侧仍可关联，这是网络与法律问题，不是本文件能解决的。
+
+services:
+  # 本地 SOCKS5 入口（uTLS Chrome）。不接数据库、不接 egress 网络。
+  # 镜像由 docker/cdt/Dockerfile 现场构建：cdt-tunnel 只发 Release 二进制，
+  # 没有官方镜像可拉。
+  cdt-client:
+    build:
+      context: .
+      dockerfile: docker/cdt/Dockerfile
+      args:
+        CDT_RELEASE: ${CDT_RELEASE:-sni-discovery-afb37b7}
+        CDT_ARCH: ${CDT_ARCH:-amd64}
+    image: artex-cdt:${CDT_ARCH:-amd64}
+    command:
+      - /usr/local/bin/cdt_cli
+      - -listen
+      - 0.0.0.0:1080
+      - -server
+      - ${CDT_SERVER:?请在 .env 设置 CDT_SERVER，例如 1.2.3.4:8443}
+      - -sni
+      - ${CDT_SNI:-node.invalid}
+      - -transport
+      - ${CDT_TRANSPORT:-h2}
+      - -secret-file
+      - /run/cdt/secret.txt
+      - -pin
+      - ${CDT_PIN:?请在 .env 设置 CDT_PIN（服务端叶证书 SHA-256）}
+      - -conns
+      - ${CDT_CONNS:-1}
+      - -profile
+      - ${CDT_PROFILE:-bulk}
+      - -rate
+      - ${CDT_RATE:-0}
+    volumes:
+      - ./secrets/cdt:/run/cdt:ro
+    networks:
+      - data
+    cap_drop: [ALL]
+    read_only: true
+    restart: unless-stopped
+
+  # 执行器：把工具流量指向 cdt-client 的 SOCKS5。
+  # 注意 SOCKS5 只支持 TCP；nmap 的 SYN 扫描（raw socket）与 UDP 探测
+  # 不经过这里，需要单独评估，不要以为“全流量都进隧道了”。
+  executor:
+    environment:
+      ALL_PROXY: socks5h://cdt-client:1080
+      HTTPS_PROXY: socks5h://cdt-client:1080
+      HTTP_PROXY: socks5h://cdt-client:1080
+      NO_PROXY: 127.0.0.1,artex,postgres,executor
+
+networks:
+  data:
+    internal: false
