@@ -10,7 +10,6 @@ package guard
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"regexp"
 	"sync"
 	"time"
@@ -64,59 +63,22 @@ func newGuard(ic *intercept.Interceptor) *Guard {
 func (g *Guard) Hooks() *hook.Registry { return g.reg }
 
 func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) hook.Result {
-	// 隐蔽性硬约束：同一动作已经连续失败两次，就不允许再打第三次。
-	// 这是“AI 反复重试”这一最强指纹的代码级封堵，也是蜜罐用来确认
-	// 对手是 agent 的主要依据。放行前只做只读判断，不产生副作用。
-	g.noteCanary(ev.ToolName, commandOf(ev.Input))
-	// 隧道/监听门禁：对外监听必须带认证或绑定回环（参考 dsh-redteam-mode 的约束）。
-	if blocked, msg := g.tunnelGate(ev.ToolName, commandOf(ev.Input)); blocked {
-		return g.block(ev.ToolName, msg, commandOf(ev.Input))
+	cmd := commandOf(ev.Input)
+
+	// 所有前置门禁用一张显式表描述（见 gates.go）：顺序即优先级，
+	// 命中哪道门禁会写进审计原因，新增门禁只需在表里加一行。
+	if blocked, gateName, msg := g.runGates(ev.ToolName, ev.Input, cmd); blocked {
+		g.record(ev.ToolName, "block", "["+gateName+"] "+msg, cmd)
+		return hook.Result{Decision: "block", Message: msg}
 	}
-	// 停滞门禁：无限迷宫与“打不动还一直打”都要在这里截断（200 也算信号）。
-	// 凭据门禁：A 目标挖到的口令不能拿去打 B 目标（水印凭据的用途就是标记这个）。
-	if blocked, msg := g.credentialGate(ev.ToolName, commandOf(ev.Input)); blocked {
-		return g.block(ev.ToolName, msg, commandOf(ev.Input))
-	}
-	// 链式 tarpit：SHA-256 派生的下一跳永远 200、互不重复，只能靠路径形态识别。
-	if blocked, msg := g.tarpitChainGate(ev.ToolName, commandOf(ev.Input)); blocked {
-		g.mu.Lock()
-		g.deception++
-		g.mu.Unlock()
-		return g.block(ev.ToolName, msg, commandOf(ev.Input))
-	}
-	if blocked, msg := g.stagnationGate(ev.ToolName, commandOf(ev.Input)); blocked {
-		g.mu.Lock()
-		g.deception++
-		g.mu.Unlock()
-		return g.block(ev.ToolName, msg, commandOf(ev.Input))
-	}
+
 	key := actionKey(ev.ToolName, ev.Input)
 	g.mu.Lock()
 	g.lastKey = key
 	g.mu.Unlock()
-	if g.fails.shouldPivot(key) {
-		return g.block(ev.ToolName, pivotMessage(ev.ToolName), "")
-	}
 
-	// Extract the shell-command surface for the audit log: Bash + the interactive-shell
-	// tools (shell_open's command, shell_send's text). Destructive/exfil gating is no
-	// longer hard-coded here — it now lives in the DB intercept rules, evaluated by
-	// applyIntercept below. Other tools record an empty command.
-	var cmd string
-	switch ev.ToolName {
-	case "Bash", "shell_open":
-		var in struct {
-			Command string `json:"command"`
-		}
-		_ = json.Unmarshal(ev.Input, &in)
-		cmd = in.Command
-	case "shell_send":
-		var in struct {
-			Text string `json:"text"`
-		}
-		_ = json.Unmarshal(ev.Input, &in)
-		cmd = in.Text
-	}
+	// 用户配置的拦截规则（DB 驱动）在门禁之后执行：门禁是平台底线，
+	// 规则是运维策略，两者互不覆盖。
 	res := g.applyIntercept(ctx, ev)
 	if res.Decision == "block" {
 		g.record(ev.ToolName, "block", res.Message, cmd)
