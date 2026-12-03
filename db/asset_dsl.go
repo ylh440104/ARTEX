@@ -288,7 +288,9 @@ func (b *whereBuilder) build(node *astNode) (string, error) {
 			}
 			parts = append(parts, "("+clause+")")
 		}
-		return strings.Join(parts, " OR "), nil
+		// upstream GHSA-fjhc-prxm-c237：裸 "a OR b" 交给调用方再拼 AND 时，
+		// AND 只绑到最后一个分支，OR 会逃出任务作用域。整段必须自带括号。
+		return "(" + strings.Join(parts, " OR ") + ")", nil
 	case "leaf":
 		return b.buildLeaf(*node.expr)
 	}
@@ -490,6 +492,9 @@ func (s *AssetStore) CountDSL(dsl, typ string, taskID int64) (int, error) {
 		return 0, err
 	}
 	if typ != "" {
+		// DSL 子句整体加括号后再拼 AND：作用域条件必须作用于整条 DSL，
+		// 不能只绑到 OR 的最后一个分支（upstream GHSA-fjhc-prxm-c237）。
+		where = "(" + where + ")"
 		args = append(args, typ)
 		where += fmt.Sprintf(" AND type = $%d", len(args))
 	}
@@ -522,6 +527,9 @@ func (s *AssetStore) QueryDSL(dsl, typ string, taskID int64, limit, offset int) 
 		return nil, err
 	}
 	if typ != "" {
+		// DSL 子句整体加括号后再拼 AND：作用域条件必须作用于整条 DSL，
+		// 不能只绑到 OR 的最后一个分支（upstream GHSA-fjhc-prxm-c237）。
+		where = "(" + where + ")"
 		args = append(args, typ)
 		where += fmt.Sprintf(" AND type = $%d", len(args))
 	}
@@ -578,9 +586,13 @@ func (s *AssetStore) QueryDSLInScope(dsl, typ string, taskID int64, limit, offse
 	args := []any{taskID}
 	args = append(args, dslArgs...)
 	if typ != "" {
+		// DSL 子句整体加括号后再拼 AND：作用域条件必须作用于整条 DSL，
+		// 不能只绑到 OR 的最后一个分支（upstream GHSA-fjhc-prxm-c237）。
+		where = "(" + where + ")"
 		args = append(args, typ)
 		where += fmt.Sprintf(" AND type = $%d", len(args))
 	}
+	where = "(" + where + ")"
 	where += " AND id IN (SELECT id FROM target)"
 	args = append(args, limit, offset)
 	q := `WITH ` + scopeTargetCTE + ` ` + assetSelectCols + " WHERE " + where +
