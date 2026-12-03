@@ -24,6 +24,7 @@ import (
 
 	"github.com/miekg/dns"
 	"github.com/projectdiscovery/dnsx/libs/dnsx"
+	"github.com/ylh440104/ARTEX/netguard"
 )
 
 type jobKind int
@@ -66,7 +67,9 @@ func New(as *db.AssetStore, proxy func() string, workers int) *Engine {
 		workers = 4
 	}
 	resolv, err := dnsx.New(dnsx.Options{
-		BaseResolvers: dnsx.DefaultResolvers,
+		// 优先用部署方指定的解析入口：否则目标权威 NS 仍能看到我们查了哪些子域，
+		// 即使 HTTP 走了代理（upstream GHSA-g68q-fv54-w5x3）。
+		BaseResolvers: enrichResolvers(),
 		MaxRetries:    3,
 		QuestionTypes: []uint16{dns.TypeA, dns.TypeAAAA, dns.TypeCNAME},
 		Timeout:       4 * time.Second,
@@ -300,4 +303,13 @@ func enrichUserAgent() string {
 		return v
 	}
 	return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+}
+
+// enrichResolvers 返回 dnsx 用的解析器列表：配置了 ARTEX_DNS_RESOLVER 就用它，
+// 否则退回 dnsx 默认（公共解析器）。
+func enrichResolvers() []string {
+	if addr := netguard.DNSResolverAddr(); addr != "" {
+		return []string{"udp:" + addr}
+	}
+	return dnsx.DefaultResolvers
 }

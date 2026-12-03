@@ -144,7 +144,7 @@ func HardenTransportAllowingLoopback(tr *http.Transport) *http.Transport {
 	if tr == nil {
 		tr = &http.Transport{}
 	}
-	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, Control: DialControlAllowLoopback}
+	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, Control: DialControlAllowLoopback, Resolver: DNSResolver()}
 	tr.DialContext = dialer.DialContext
 	return tr
 }
@@ -155,7 +155,7 @@ func HardenTransport(tr *http.Transport) *http.Transport {
 	if tr == nil {
 		tr = &http.Transport{}
 	}
-	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, Control: DialControl}
+	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, Control: DialControl, Resolver: DNSResolver()}
 	tr.DialContext = dialer.DialContext
 	return tr
 }
