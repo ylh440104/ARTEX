@@ -448,6 +448,9 @@ func (s *Server) runHTTPTool(ctx context.Context, execRaw json.RawMessage, param
 	for k, v := range spec.Headers {
 		req.Header.Set(k, renderTemplate(v, params, identity))
 	}
+	// 没显式给 UA 就补浏览器 UA：Go 默认的 Go-http-client 会被蓝队
+	// 检测器计为自动化客户端（与 curl 同档），叠加突发即触发 tarpit。
+	netguard.ApplyDefaultUserAgent(req)
 	// 自定义 http 工具是 agent 自己建的，它代表的是服务器的网络位置。
 	// scope 之外的目标拒绝；拨号层再挡一次环回 / 链路本地 / 云元数据。
 	if tc != nil && len(tc.AllowHosts) > 0 && !actool.HostAllowed(rawURL, tc.AllowHosts) {

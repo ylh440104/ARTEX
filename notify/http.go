@@ -1,12 +1,12 @@
 package notify
 
 import (
-	"github.com/ylh440104/ARTEX/netguard"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/ylh440104/ARTEX/netguard"
 	"io"
 	"net"
 	"net/http"
@@ -117,6 +117,9 @@ func doJSON(ctx context.Context, method, url string, headers map[string]string, 
 		body = bytes.NewReader(raw)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, url, body)
+	if err == nil {
+		netguard.ApplyDefaultUserAgent(req)
+	}
 	if err != nil {
 		// URL 非法——多半是用户把地址填错了，属于永久失败。
 		// 这里同样不能透传 err：url.Parse 的错误文本里含完整地址。

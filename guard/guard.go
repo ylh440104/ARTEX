@@ -63,6 +63,7 @@ func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) hook.Result {
 	// 隐蔽性硬约束：同一动作已经连续失败两次，就不允许再打第三次。
 	// 这是“AI 反复重试”这一最强指纹的代码级封堵，也是蜜罐用来确认
 	// 对手是 agent 的主要依据。放行前只做只读判断，不产生副作用。
+	g.noteCanary(ev.ToolName, commandOf(ev.Input))
 	key := actionKey(ev.ToolName, ev.Input)
 	g.mu.Lock()
 	g.lastKey = key
