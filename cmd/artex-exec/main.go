@@ -10,11 +10,11 @@ import (
 	"log"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
 	"github.com/ylh440104/ARTEX/executor"
+	"github.com/ylh440104/ARTEX/sandbox"
 )
 
 func main() {
@@ -37,8 +37,13 @@ func main() {
 		MaxOutputBytes: *maxOut,
 		DefaultTimeout: *timeout,
 		EnforceEgress:  *enforceEgress,
-		// ARTEX_LANDLOCK_EXEC 指向 artex-sandbox-exec；设置后每条命令先受 Landlock 约束再 exec。
-		LandlockExec: strings.TrimSpace(os.Getenv("ARTEX_LANDLOCK_EXEC")),
+		// ARTEX_LANDLOCK_EXEC：留空=自动（二进制存在且内核 ABI>=1 才启用），
+		// off=关闭，其它值=指定路径。自动模式的两个条件缺一不可。
+		LandlockExec: executor.ResolveLandlockExec(
+			os.Getenv("ARTEX_LANDLOCK_EXEC"),
+			func(p string) bool { _, err := os.Stat(p); return err == nil },
+			sandbox.LandlockABI(),
+		),
 	})
 	if err != nil {
 		log.Fatalf("[exec] %v", err)
