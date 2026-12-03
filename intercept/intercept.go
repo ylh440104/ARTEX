@@ -145,6 +145,9 @@ var defaultEnabledTools = []string{
 	"Bash", "WebFetch", "web_search",
 	"shell_open", "shell_send",
 	"Write", "Edit", "MultiEdit",
+	// upstream GHSA-3gwj-65c8-f7f3：这两个工具默认不在门控集合里，
+	// 等于 MCP/延迟工具与 Monitor 完全绕过规则。
+	"ExecuteExtraTool", "Monitor",
 }
 
 // New creates an Interceptor backed by d. The rule cache is lazy-loaded on
@@ -164,6 +167,9 @@ func (i *Interceptor) Invalidate() {
 }
 
 func (i *Interceptor) loadLocked() error {
+	if i.db == nil {
+		return fmt.Errorf("intercept: 数据库未初始化，无法加载拦截规则")
+	}
 	rules, err := i.db.ListInterceptRules()
 	if err != nil {
 		return err
@@ -243,7 +249,10 @@ func (i *Interceptor) IsToolEnabled(name string) bool {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if i.enabledTools == nil {
-		_ = i.loadLocked()
+		if err := i.loadLocked(); err != nil {
+			// 读不到白名单时不能当作“未启用拦截”——那等于所有工具都绕过规则。
+			return true
+		}
 	}
 	return i.enabledTools[name]
 }
@@ -508,7 +517,16 @@ func judgeActionLabel(action string) string {
 // (Decision{}, false) if no rule matches.
 func (i *Interceptor) Match(toolName string, input []byte) (Decision, bool) {
 	rules, err := i.rules()
-	if err != nil || len(rules) == 0 {
+	if err != nil {
+		// upstream GHSA-3gwj-65c8-f7f3：规则加载失败时旧实现返回“未命中”，
+		// 于是所有调用直接放行。安全门禁必须 fail-closed：宁可拒绝，不可静默放行。
+		return Decision{
+			RuleName: "[system] rule-load-failed",
+			Action:   "deny",
+			Message:  "拦截规则加载失败，平台按 fail-closed 策略拒绝该调用。请联系管理员检查数据库。",
+		}, true
+	}
+	if len(rules) == 0 {
 		return Decision{}, false
 	}
 	for _, r := range rules {

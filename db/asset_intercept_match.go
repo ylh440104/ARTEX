@@ -3,6 +3,7 @@ package db
 import (
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"strings"
 )
@@ -49,14 +50,18 @@ func matchOne(r AssetInterceptRule, domains, ips, urls []string) (string, bool) 
 	}
 	switch r.Kind {
 	case "exact_domain":
+		np := canonDomain(p)
 		for _, d := range domains {
-			if strings.EqualFold(strings.TrimSpace(d), p) {
+			if np != "" && canonDomain(d) == np {
 				return d, true
 			}
 		}
 	case "exact_ip":
+		// upstream GHSA-3vq4-8vww-6v2r：规则按原始字符串比较，::ffff:127.0.0.1、
+		// 展开式 IPv6 等非规范写法永远匹配不上，等于规则形同虚设。
+		np := canonIP(p)
 		for _, ip := range ips {
-			if strings.TrimSpace(ip) == p {
+			if np != "" && canonIP(ip) == np {
 				return ip, true
 			}
 		}
@@ -67,15 +72,23 @@ func matchOne(r AssetInterceptRule, domains, ips, urls []string) (string, bool) 
 			}
 		}
 	case "fuzzy_domain":
-		lp := strings.ToLower(p)
+		lp := canonDomain(p)
 		for _, d := range domains {
-			if d != "" && strings.Contains(strings.ToLower(d), lp) {
+			if lp != "" && strings.Contains(canonDomain(d), lp) {
 				return d, true
 			}
 		}
 	case "fuzzy_ip":
+		lp := canonIP(p)
+		if lp == "" {
+			lp = strings.ToLower(strings.TrimSpace(p))
+		}
 		for _, ip := range ips {
-			if ip != "" && strings.Contains(ip, p) {
+			hay := canonIP(ip)
+			if hay == "" {
+				hay = strings.ToLower(strings.TrimSpace(ip))
+			}
+			if hay != "" && strings.Contains(hay, lp) {
 				return ip, true
 			}
 		}
@@ -247,4 +260,23 @@ func (s *AssetStore) CheckAssetsIntercept(taskID int64, ids []int64) ([]AssetInt
 		}
 	}
 	return hits, nil
+}
+
+// canonIP 把规则与候选里的 IP 统一成同一写法：IPv4-mapped 还原成 IPv4，
+// IPv6 用小写压缩形式。解析失败返回 ""（调用方据此跳过比较）。
+func canonIP(s string) string {
+	v := strings.TrimSpace(s)
+	if v == "" {
+		return ""
+	}
+	if addr, err := netip.ParseAddr(v); err == nil {
+		return addr.Unmap().String()
+	}
+	return ""
+}
+
+// canonDomain 统一域名写法：小写、去掉末尾的点（FQDN 根点）。
+func canonDomain(s string) string {
+	v := strings.ToLower(strings.TrimSpace(s))
+	return strings.TrimSuffix(v, ".")
 }
