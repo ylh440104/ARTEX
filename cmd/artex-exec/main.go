@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -36,6 +37,8 @@ func main() {
 		MaxOutputBytes: *maxOut,
 		DefaultTimeout: *timeout,
 		EnforceEgress:  *enforceEgress,
+		// ARTEX_LANDLOCK_EXEC 指向 artex-sandbox-exec；设置后每条命令先受 Landlock 约束再 exec。
+		LandlockExec: strings.TrimSpace(os.Getenv("ARTEX_LANDLOCK_EXEC")),
 	})
 	if err != nil {
 		log.Fatalf("[exec] %v", err)

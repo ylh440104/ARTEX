@@ -25,6 +25,10 @@ type Config struct {
 	Root string
 	// Shell is the interpreter used for the command string (default /bin/sh).
 	Shell string
+	// LandlockExec 是可选的一次性辅助程序路径（artex-sandbox-exec）。设置后，
+	// 每条命令都经它先施加 Landlock 约束再 exec，等于给执行器再加一道内核级
+	// 文件系统墙。空值表示不启用（保持现状）。
+	LandlockExec string
 	// MaxOutputBytes caps each stream so a chatty command cannot exhaust memory.
 	MaxOutputBytes int
 	// DefaultTimeout applies when the request carries none.
@@ -141,7 +145,13 @@ func (s *Server) run(req Request) Response {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, s.cfg.Shell, "-c", req.Command)
+	name, args := s.cfg.Shell, []string{"-c", req.Command}
+	if s.cfg.LandlockExec != "" {
+		// 只读的系统目录由辅助程序自己补齐；这里只声明本任务的可写目录。
+		name = s.cfg.LandlockExec
+		args = []string{"-rw", dir, "--", s.cfg.Shell, "-c", req.Command}
+	}
+	cmd := exec.CommandContext(ctx, name, args...)
 	// A killed shell leaves its children holding the stdout pipe open, which
 	// would make Wait() block past the timeout (a `sleep 30` grandchild is the
 	// simplest example). WaitDelay bounds that wait so a timeout is reported as a
