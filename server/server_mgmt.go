@@ -23,10 +23,11 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/ylh440104/ARTEX/agent"
-	"github.com/ylh440104/ARTEX/db"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/skill"
+	"github.com/ylh440104/ARTEX/agent"
+	"github.com/ylh440104/ARTEX/db"
+	"github.com/ylh440104/ARTEX/netguard"
 )
 
 // validSkillName checks the agentskills.io name constraints, widened so a skill can
@@ -2056,7 +2057,10 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 			transport.Proxy = http.ProxyURL(pu)
 		}
 	}
-	client := &http.Client{Transport: transport, Timeout: 30 * time.Second}
+	// upstream GHSA-7w8h-wjpx-rxc7 / GHSA-39w9-f8jh-f7q7：base_url 与 proxy 都由
+	// 调用方提供，裸 transport 会对着内网/云元数据拨号（认证后 SSRF）。
+	// 统一走 netguard：拒绝环回、链路本地、169.254 元数据与 0.0.0.0/8。
+	client := &http.Client{Transport: netguard.HardenTransport(transport), Timeout: 30 * time.Second}
 
 	// Try each candidate; return the first that yields a non-empty model list.
 	var lastErr string

@@ -47,8 +47,17 @@ func BlockedIP(ip net.IP) bool {
 	if v4 := ip.To4(); v4 != nil {
 		ip = v4
 	}
-	return ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsInterfaceLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast()
+	if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsInterfaceLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
+		return true
+	}
+	// upstream GHSA-663x-j57m-jq83：IsUnspecified 只认 0.0.0.0 本身，
+	// 0.0.0.1 这类 0.0.0.0/8 里的地址会在 Linux 上被当作“本机”路由，
+	// 等于绕过环回保护。整段按非公网处理。
+	if v4 := ip.To4(); v4 != nil && v4[0] == 0 {
+		return true
+	}
+	return false
 }
 
 // DialControl is an http.Transport dial hook enforcing BlockedIP.

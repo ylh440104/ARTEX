@@ -15,12 +15,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/ylh440104/ARTEX/db"
+	"github.com/ylh440104/ARTEX/sandbox"
 )
 
 // 本文件实现自定义工具执行器(docs/自定义工具设计.md)。system=false 的 tools 行按
@@ -160,7 +162,17 @@ func (s *Server) pgTestCustomTool(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
-	tc := &actool.ToolContext{WorkingDir: s.m.dir} // run in the project dir, like a real call
+	// upstream GHSA-m27c-jrv3-rc79：custom/test 曾在项目目录里执行，
+	// 等于让“测试”绕过 run-dir 隔离、直接写应用数据目录。
+	// 这里改成每次调用一个独立临时目录，并交给沙箱 uid。
+	testDir, err := os.MkdirTemp("", "artex-tooltest-*")
+	if err != nil {
+		writeErr(w, 500, "无法创建测试目录: "+err.Error())
+		return
+	}
+	defer os.RemoveAll(testDir)
+	sandbox.PrepareTaskDir(testDir, testSandboxUID(), testSandboxGID())
+	tc := &actool.ToolContext{WorkingDir: testDir}
 	var res actool.Result
 	switch req.Kind {
 	case "command":
@@ -546,4 +558,29 @@ func scalarStr(v any) (string, bool) {
 	default:
 		return "", false
 	}
+}
+
+// testSandboxUID/GID 解析“测试”调用的执行身份：优先每任务 uid（若已传入），
+// 否则用 AGENT_SANDBOX_UID。返回 0 表示显式关闭降权（ARTEX_CUSTOM_TOOL_ROOT=1）。
+func testSandboxUID() int { return testSandboxID(true) }
+func testSandboxGID() int { return testSandboxID(false) }
+
+func testSandboxID(uid bool) int {
+	if strings.TrimSpace(os.Getenv("ARTEX_CUSTOM_TOOL_ROOT")) == "1" {
+		return 0
+	}
+	if uid {
+		if v := strings.TrimSpace(os.Getenv("AGENT_SANDBOX_UID")); v != "" {
+			if n, err := strconv.Atoi(v); err == nil && n > 0 {
+				return n
+			}
+		}
+		return 10001
+	}
+	if v := strings.TrimSpace(os.Getenv("AGENT_SANDBOX_GID")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return 10001
 }

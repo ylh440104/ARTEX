@@ -48,7 +48,34 @@ func (s *Server) wsResolve(rel string) (string, bool) {
 	if realAbs != realBase && !strings.HasPrefix(realAbs, realBase+string(os.PathSeparator)) {
 		return "", false
 	}
+	// upstream GHSA-m4h4-qcv8-x4c8：录制代理的 MITM CA 私钥落在工作区的
+	// data/traffic/_ca 下，文件 API 能直接读走，等于拿到可签发任意证书的根。
+	// 这些子目录是平台内部数据，不对工作区 API 暴露。
+	if isReservedWorkspacePath(rel) {
+		return "", false
+	}
 	return abs, true
+}
+
+// reservedWorkspacePrefixes 是工作区里禁止经 API 读写的内部目录（相对工作区根）。
+var reservedWorkspacePrefixes = []string{
+	"traffic/_ca",
+	"traffic/_blobs",
+	"traffic/_index",
+	"traffic/_delete_staging",
+}
+
+func isReservedWorkspacePath(rel string) bool {
+	clean := strings.TrimPrefix(filepath.ToSlash(filepath.Clean("/"+strings.TrimPrefix(strings.TrimSpace(rel), "/"))), "/")
+	// 工作区根是 data/，所以“data/traffic/_ca”与“traffic/_ca”是同一处；
+	// 两种写法都要认。
+	clean = strings.TrimPrefix(clean, "data/")
+	for _, p := range reservedWorkspacePrefixes {
+		if clean == p || strings.HasPrefix(clean, p+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // resolveExisting resolves symlinks for the longest existing prefix of p and
