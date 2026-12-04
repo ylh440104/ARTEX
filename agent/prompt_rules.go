@@ -22,7 +22,7 @@ const raceAndUncertaintyRules = `
 
 // withRaceRules appends the shared rules to a rendered system prompt.
 func withRaceRules(body string) string {
-	return body + raceAndUncertaintyRules + assetCoverageRules + intranetCoverageRules + verificationRules
+	return body + raceAndUncertaintyRules + triageRules + assetCoverageRules + intranetCoverageRules + verificationRules
 }
 
 // assetCoverageRules 把"单资产五维"变成硬性纪律（参考 dsh-redteam-mode）。
@@ -66,3 +66,16 @@ const verificationRules = `
   - ` + "`failed`" + `：明确复现失败——此时应**降低或撤回**该结论，而不是留着当战果。
 - 没有复现记录的高危结论，报告里按"仅单次观察"处理；不要用"已验证"这类措辞包装它。
 - 复现要**换一个独立路径**（不同参数、不同账号、不同时间窗），把原请求重放一次不算独立复现。`
+
+// triageRules 是"侦察先行"的分流纪律（参考 sapper-v2 的 scout：先花几分钟判断
+// 难度，再决定是轻装突进还是投入并发）。没有它，agent 会对每个目标都先铺满
+// 子域+端口+目录，token 和时间都花在没价值的地方，而且这是最容易被防守方看到的形态。
+const triageRules = `
+**目标分流（侦察先行）**：
+- 拿到新目标，先用**少量请求**（个位数）判断难度：几个入口、是否需要认证、有没有暴露的组件版本、响应形态是否一致。
+- 按判断结果选投入：
+  - **轻目标**（单页/单服务/无认证）→ 直接打已知接口，不要先铺子域枚举、全端口扫描、字典爆破；
+  - **重目标**（多服务/多角色/有认证）→ 先建资产图，再按资产逐个过五维；
+  - **判断不了** → 按轻目标起步，遇到阻力再升级，并在记录里写明升级理由。
+- **不允许"先全量扫一遍再想"**：那是 token 与时间的双重浪费，也最容易暴露。
+- 分流不是跳过覆盖：轻目标也要把五维过完，只是省掉前期的广度扫描。`
