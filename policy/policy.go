@@ -211,3 +211,97 @@ func (s *Set) Hash() string {
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
+
+// Builder 用于调用方已经知道条目类型（如数据库里的 scope kind）的场景，
+// 避免再次按“形状”猜测，也不必复制一份归一化逻辑。
+type Builder struct {
+	set  *Set
+	seen map[string]struct{}
+}
+
+// NewBuilder 开一个空集合。
+func NewBuilder() *Builder {
+	return &Builder{set: &Set{hosts: map[string]struct{}{}}, seen: map[string]struct{}{}}
+}
+
+// AddHost 加入一个主机名（父域语义：覆盖其子域）。
+func (b *Builder) AddHost(host string) *Builder {
+	if b == nil {
+		return b
+	}
+	v := strings.ToLower(strings.TrimSpace(strings.TrimSuffix(host, ".")))
+	if v == "" || !sanitizeOK(v) || !looksLikeHost(v) {
+		if v != "" {
+			b.set.rejected = append(b.set.rejected, host)
+		}
+		return b
+	}
+	key := "h:" + v
+	if _, dup := b.seen[key]; dup {
+		return b
+	}
+	b.seen[key] = struct{}{}
+	b.set.hosts[v] = struct{}{}
+	b.set.domains = append(b.set.domains, v)
+	b.set.raw = append(b.set.raw, v)
+	return b
+}
+
+// AddAddr 加入一个 IP 或 CIDR；无法解析的条目进 rejected。
+func (b *Builder) AddAddr(v string) *Builder {
+	if b == nil {
+		return b
+	}
+	item := strings.TrimSpace(v)
+	if item == "" {
+		return b
+	}
+	if !sanitizeOK(item) {
+		b.set.rejected = append(b.set.rejected, item)
+		return b
+	}
+	lower := strings.ToLower(item)
+	if strings.Contains(lower, "/") {
+		if pref, err := netip.ParsePrefix(lower); err == nil {
+			pref = pref.Masked()
+			key := "a:" + pref.String()
+			if _, dup := b.seen[key]; dup {
+				return b
+			}
+			b.seen[key] = struct{}{}
+			b.set.prefixes = append(b.set.prefixes, pref)
+			b.set.raw = append(b.set.raw, pref.String())
+			return b
+		}
+		b.set.rejected = append(b.set.rejected, item)
+		return b
+	}
+	if addr, err := netip.ParseAddr(lower); err == nil {
+		addr = addr.Unmap()
+		pref := netip.PrefixFrom(addr, addr.BitLen())
+		key := "a:" + pref.String()
+		if _, dup := b.seen[key]; dup {
+			return b
+		}
+		b.seen[key] = struct{}{}
+		b.set.prefixes = append(b.set.prefixes, pref)
+		b.set.raw = append(b.set.raw, addr.String())
+		return b
+	}
+	b.set.rejected = append(b.set.rejected, item)
+	return b
+}
+
+// Build 收尾：排序（与 Parse 一致），返回不可再修改的集合。
+func (b *Builder) Build() *Set {
+	if b == nil {
+		return Parse(nil)
+	}
+	s := b.set
+	sort.Strings(s.raw)
+	sort.Strings(s.domains)
+	sort.Slice(s.prefixes, func(i, j int) bool {
+		return s.prefixes[i].String() < s.prefixes[j].String()
+	})
+	return s
+}

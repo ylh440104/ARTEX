@@ -3,7 +3,9 @@ package agent
 import (
 	"context"
 	"fmt"
+	"github.com/ylh440104/ARTEX/policy"
 	"github.com/ylh440104/ARTEX/scope"
+	"log"
 	"net"
 	"os"
 	"path/filepath"
@@ -35,9 +37,10 @@ func taskSandbox(workDir string, taskID int64) (uid, gid int, roots []string, er
 }
 
 // taskEgressAllowlist turns the task's scope rows into iptables destinations.
-// IP and CIDR rows pass through; hostnames are resolved once, because the kernel
-// rule set is address-based. Unresolvable names are skipped rather than widening
-// the policy to "anything".
+//
+// IP / CIDR 行直接进入允许集；域名行交给 policy 判定是否合法，再由这里解析成
+// 地址——**本包只负责 DNS**，地址语义全部来自 policy，避免第三套归一化实现。
+// 解析不出来的名字被跳过，而不是放宽成“什么都允许”。
 func taskEgressAllowlist(as *db.AssetStore, taskID int64) []string {
 	if as == nil || taskID <= 0 {
 		// No task scope rows to read: only the toolchain endpoints remain.
@@ -47,8 +50,35 @@ func taskEgressAllowlist(as *db.AssetStore, taskID int64) []string {
 	if err != nil {
 		return nil
 	}
+
+	b := policy.NewBuilder()
+	for _, r := range rows {
+		switch r.Kind {
+		case "ip":
+			b.AddAddr(r.Value)
+		case "cidr":
+			if r.Net != "" {
+				b.AddAddr(r.Net)
+			} else {
+				b.AddAddr(r.Value)
+			}
+		case "root_domain", "subdomain", "domain":
+			host := r.Domain
+			if host == "" {
+				host = r.Value
+			}
+			if host != "" {
+				b.AddHost(host)
+			}
+		}
+	}
+	set := b.Build()
+	if rej := set.Rejected(); len(rej) > 0 {
+		log.Printf("[egress] 丢弃 %d 条非法 scope 条目（示例 %q）", len(rej), rej[0])
+	}
+
 	var out []string
-	seen := make(map[string]bool, len(rows))
+	seen := map[string]bool{}
 	add := func(v string) {
 		v = strings.TrimSpace(v)
 		if v == "" || seen[v] {
@@ -57,30 +87,15 @@ func taskEgressAllowlist(as *db.AssetStore, taskID int64) []string {
 		seen[v] = true
 		out = append(out, v)
 	}
-	for _, r := range rows {
-		switch r.Kind {
-		case "ip":
-			add(r.Value)
-		case "cidr":
-			if r.Net != "" {
-				add(r.Net)
-			} else {
-				add(r.Value)
-			}
-		case "root_domain", "subdomain", "domain":
-			host := r.Domain
-			if host == "" {
-				host = r.Value
-			}
-			if host == "" {
-				continue
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			ips, _ := net.DefaultResolver.LookupHost(ctx, host)
-			cancel()
-			for _, ip := range ips {
-				add(ip)
-			}
+	for _, c := range set.CIDRs() {
+		add(c)
+	}
+	for _, host := range set.Domains() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		ips, _ := net.DefaultResolver.LookupHost(ctx, host)
+		cancel()
+		for _, ip := range ips {
+			add(ip)
 		}
 	}
 	// Toolchain endpoints (package registries, mirrors) are allowed separately
