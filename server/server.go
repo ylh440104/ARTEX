@@ -3870,10 +3870,16 @@ func (s *Server) getReport(w http.ResponseWriter, r *http.Request) {
 			counts[ty] = len(ns)
 		}
 	}
+	// 统一覆盖度视图：三层写侧各自独立，读侧只认这一个口径。
+	var cov *db.CoverageView
+	if as := s.m.Assets(); as != nil {
+		cov, _ = as.CoverageReport(r.Context(), t.ExpID, t.ExpID)
+	}
 	md := report.Markdown(report.Input{
 		Title: t.Description, Goal: t.Goal, GeneratedAt: time.Now(),
 		AssetCounts: counts, Findings: findings,
 		DeceptionHits: t.Guard.DeceptionHits(),
+		Coverage:      cov,
 	})
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 	w.WriteHeader(200)

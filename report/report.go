@@ -22,6 +22,9 @@ type Input struct {
 	// DeceptionHits 是"疑似欺骗环境"的命中次数（无限迷宫 / 请求预算耗尽）。
 	// 大于 0 时报告顶部会给出明确警示：本次结论可能建立在对方构造的环境上。
 	DeceptionHits int
+	// Coverage 是统一覆盖度视图（资产级 + 五维 + 内网六维）。三层写侧各自独立，
+	// 读侧只认这一个口径，避免报告里出现三个不同的“覆盖率”。
+	Coverage *db.CoverageView
 }
 
 type findingView struct {
@@ -59,6 +62,17 @@ func Markdown(in Input) string {
 		fmt.Fprintf(&b, "> ⚠️ **疑似欺骗环境**：本次运行触发 %d 次停滞/迷宫拦截（路径自相似、深度异常或单主机请求超预算）。\n", in.DeceptionHits)
 		b.WriteString("> 这通常意味着目标在主动构造环境拖住 agent。请把下面的每条结论都当作**待人工复核**：\n")
 		b.WriteString("> 尤其是凭据、备份、内网拓扑这类“看起来很有价值”的产出，可能是对方喂的诱饵。\n\n")
+	}
+
+	// 覆盖度：一句话说清“打到什么程度”，并显式标出未完成项。
+	if in.Coverage != nil {
+		b.WriteString("\n## 覆盖度\n\n")
+		fmt.Fprintf(&b, "- %s\n", in.Coverage.Summary())
+		if in.Coverage.Complete() {
+			b.WriteString("- 结论：范围内覆盖已收口（无 pending）\n")
+		} else {
+			b.WriteString("- 结论：**仍有未覆盖项**，下面的结论不代表整个范围\n")
+		}
 	}
 
 	// summary

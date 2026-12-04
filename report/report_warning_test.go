@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ylh440104/ARTEX/db"
 )
 
 func baseInput() Input {
@@ -36,5 +38,33 @@ func TestMarkdownWarnsOnDeception(t *testing.T) {
 	}
 	if !strings.Contains(md, "诱饵") {
 		t.Fatalf("warning should explain bait risk:\n%s", md)
+	}
+}
+
+// 覆盖度小节必须说清“还有没有未覆盖项”，不能只报数字。
+func TestMarkdownCoverageSection(t *testing.T) {
+	in := baseInput()
+	in.Coverage = &db.CoverageView{
+		Assets:    db.CoverageAssets{Enabled: true, Total: 10, Tested: 4},
+		AssetDims: db.CoverageDims{Subjects: 4, Done: 12, Total: 20, Open: 2},
+	}
+	md := Markdown(in)
+	if !strings.Contains(md, "## 覆盖度") {
+		t.Fatalf("coverage section missing:\n%s", md)
+	}
+	if !strings.Contains(md, "仍有未覆盖项") {
+		t.Fatalf("open coverage must be called out:\n%s", md)
+	}
+}
+
+func TestMarkdownCoverageComplete(t *testing.T) {
+	in := baseInput()
+	in.Coverage = &db.CoverageView{
+		Assets:    db.CoverageAssets{Enabled: true, Total: 3, Tested: 3},
+		AssetDims: db.CoverageDims{Subjects: 3, Done: 15, Total: 15},
+	}
+	md := Markdown(in)
+	if !strings.Contains(md, "已收口") {
+		t.Fatalf("complete coverage should say so:\n%s", md)
 	}
 }
