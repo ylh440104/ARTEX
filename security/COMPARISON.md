@@ -41,6 +41,19 @@ PentAGI、Xalgorix、Decepticon、dsh-redteam-mode。
 | 单资产五维、未完成不收口 | `asset_coverage_dims` + `mark_asset_coverage` | 已实现 |
 | 内网六维队列 | `host_coverage` + `register_host_access` | 已实现 |
 
+## Black-cat（Claude Code RedTeam Skill，无 LICENSE）
+
+| 它的机制 | 我们的对应 | 状态 |
+|---|---|---|
+| 状态机带回边：RECON ⇄ ENUMERATE ⇄ VALIDATE | 提示词新增“证伪要产生新假设”+“允许回头” | 本轮新增（只借思想，未复制文本） |
+| 证伪产生新假设（sqlmap negative → 可能是 ORM → 转批量赋值） | 同上，含 4 类常见误判与下一步 | 本轮新增 |
+| 结论三要素：observation / reproduction / impact | reproduction 已有 `record_finding_verification`；观察来自证据门禁；**impact 由提示词强制成文** | 部分新增 |
+| case_ledger.jsonl 作为唯一机器真相源 | 我们的 `activity` + `findings` + `finding_verifications` 是同一角色 | 等价 |
+| 黑板自动折叠、verify --report 机器关口 | 报告已有覆盖度/欺骗/证据小节；缺“REPORT 前机器校验” | 未做 |
+
+**为什么没照搬**：该仓库无 LICENSE 文件，默认保留所有权利；只能借鉴思路并自行表述，不能复制其文本。
+
+
 ## 怎么用这张表
 
 ### 想让便宜模型跑量（sapper 的 Economy）

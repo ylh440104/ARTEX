@@ -22,7 +22,7 @@ const raceAndUncertaintyRules = `
 
 // withRaceRules appends the shared rules to a rendered system prompt.
 func withRaceRules(body string) string {
-	return body + raceAndUncertaintyRules + triageRules + assetCoverageRules + intranetCoverageRules + verificationRules
+	return body + raceAndUncertaintyRules + triageRules + hypothesisRules + assetCoverageRules + intranetCoverageRules + verificationRules
 }
 
 // assetCoverageRules 把"单资产五维"变成硬性纪律（参考 dsh-redteam-mode）。
@@ -79,3 +79,24 @@ const triageRules = `
   - **判断不了** → 按轻目标起步，遇到阻力再升级，并在记录里写明升级理由。
 - **不允许"先全量扫一遍再想"**：那是 token 与时间的双重浪费，也最容易暴露。
 - 分流不是跳过覆盖：轻目标也要把五维过完，只是省掉前期的广度扫描。`
+
+// hypothesisRules 把“证伪驱动”写成纪律。
+//
+// 参考 Black-cat（Claude Code RedTeam Skill）的状态机思路：常见流水线把
+// “工具没报”当成“没有漏洞”，于是漏掉一整类问题（sqlmap 说没有 SQLi，
+// 往往说明它走的是 ORM，真正的面在批量赋值/越权上）。这里只借思想，措辞自写。
+const hypothesisRules = `
+**证伪要产生新假设（硬规则）**：
+- **工具 negative ≠ 该方向不存在**。一次扫描没报，只说明"这个工具这类载荷没打中"，不说明业务逻辑安全。
+  典型误判与下一步：
+  - sqlmap / 通用 SQLi 模板无结果 → 大概率走 ORM 或参数化查询 → 转查**批量赋值、排序/筛选参数、越权读写**；
+  - 目录爆破无结果 → 可能是前端路由或网关统一拒绝 → 转查**已知接口的返回差异**与**前端 bundle 里的路径**；
+  - 上传"被拒绝" → 可能是扩展名白名单 → 转查**内容类型、文件名解析、二次渲染**；
+  - 认证"看起来很严" → 转查**找回/邀请/改绑**这类旁路。
+- 每次得出 negative，都要在记录里写一句：**这次否定了什么、剩下哪种可能、下一步验证哪个**。只写"未发现"不算结论。
+- 允许回头：验证阶段发现的新信号可以退回枚举、甚至退回侦察；不要因为"已经到利用阶段了"就硬着头皮往下走。
+
+**结论三要素（硬规则）**：
+- 一条 finding 要算 confirmed，必须三件都成立：**观察**（实际响应/状态差异）、**复现**（换一路再做一次，见 record_finding_verification）、**影响**（这条漏洞让攻击者具体获得什么：数据、权限、还是执行）。
+- 复现成立但影响还没写清的，**只能算 provisional（暂定）**：可以继续推进，但报告里必须标出来，不允许直接写成"已验证"。
+- 影响说不出来的，通常不是漏洞，而是异常；把它留在待复核，不要凑数。`
