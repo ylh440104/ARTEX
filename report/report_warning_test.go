@@ -68,3 +68,34 @@ func TestMarkdownCoverageComplete(t *testing.T) {
 		t.Fatalf("complete coverage should say so:\n%s", md)
 	}
 }
+
+// 复现状态必须出现在报告里：没有复现记录和已验证过的东西，长得不能一样。
+func TestMarkdownVerifyBadges(t *testing.T) {
+	in := baseInput()
+	in.Findings = []*db.Node{
+		{ID: 1, Payload: []byte(`{"vulnclass":"sqli","name":"SQLi","severity":"high","summary":"login injectable"}`)},
+		{ID: 2, Payload: []byte(`{"vulnclass":"idor","name":"IDOR","severity":"medium","summary":"order readable"}`)},
+		{ID: 3, Payload: []byte(`{"vulnclass":"xss","name":"XSS","severity":"low","summary":"reflected"}`)},
+		{ID: 4, Payload: []byte(`{"vulnclass":"ssrf","name":"SSRF","severity":"high","summary":"metadata"}`)},
+	}
+	in.VerificationStates = map[int64]string{
+		1: "reproduced",
+		2: "failed",
+		3: "inconclusive",
+		// 4 故意不给：应落到“仅单次观察”
+	}
+	md := Markdown(in)
+	for _, want := range []string{"✅ 已复现", "❌ 复现失败", "⚠️ 复现待定", "⚠️ 仅单次观察（未复现）"} {
+		if !strings.Contains(md, want) {
+			t.Fatalf("badge %q missing from report:\n%s", want, md)
+		}
+	}
+}
+
+// 没有 finding 时不应出现任何徽标噪音。
+func TestMarkdownNoFindingsNoBadges(t *testing.T) {
+	md := Markdown(baseInput())
+	if strings.Contains(md, "已复现") || strings.Contains(md, "仅单次观察") {
+		t.Fatalf("badges leaked into empty report:\n%s", md)
+	}
+}

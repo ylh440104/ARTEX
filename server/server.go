@@ -3872,14 +3872,22 @@ func (s *Server) getReport(w http.ResponseWriter, r *http.Request) {
 	}
 	// 统一覆盖度视图：三层写侧各自独立，读侧只认这一个口径。
 	var cov *db.CoverageView
+	var verifyStates map[int64]string
 	if as := s.m.Assets(); as != nil {
 		cov, _ = as.CoverageReport(r.Context(), t.ExpID, t.ExpID)
+		// 每条 finding 的复现状态：报告据此区分「已复现」与「仅单次观察」。
+		ids := make([]int64, 0, len(findings))
+		for _, n := range findings {
+			ids = append(ids, n.ID)
+		}
+		verifyStates, _ = as.VerificationStatesForNodes(r.Context(), t.ExpID, ids)
 	}
 	md := report.Markdown(report.Input{
 		Title: t.Description, Goal: t.Goal, GeneratedAt: time.Now(),
 		AssetCounts: counts, Findings: findings,
-		DeceptionHits: t.Guard.DeceptionHits(),
-		Coverage:      cov,
+		DeceptionHits:      t.Guard.DeceptionHits(),
+		Coverage:           cov,
+		VerificationStates: verifyStates,
 	})
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 	w.WriteHeader(200)

@@ -19,6 +19,8 @@ type Input struct {
 	GeneratedAt time.Time
 	AssetCounts map[string]int
 	Findings    []*db.Node
+	// VerificationStates 是每条 finding 的复现状态（节点 id → 状态）。
+	VerificationStates map[int64]string
 	// DeceptionHits 是"疑似欺骗环境"的命中次数（无限迷宫 / 请求预算耗尽）。
 	// 大于 0 时报告顶部会给出明确警示：本次结论可能建立在对方构造的环境上。
 	DeceptionHits int
@@ -33,6 +35,8 @@ type findingView struct {
 	Severity  string
 	Summary   string
 	PoC       string
+	// Verify 是该条 finding 的复现状态：reproduced / inconclusive / failed / none。
+	Verify string
 }
 
 func parseFinding(n *db.Node) findingView {
@@ -46,7 +50,7 @@ func parseFinding(n *db.Node) findingView {
 		} `json:"evidence"`
 	}
 	_ = json.Unmarshal(n.Payload, &p)
-	return findingView{p.VulnClass, p.Name, p.Severity, p.Summary, p.Evidence.PoC}
+	return findingView{VulnClass: p.VulnClass, Name: p.Name, Severity: p.Severity, Summary: p.Summary, PoC: p.Evidence.PoC}
 }
 
 var sevRank = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "": 4}
@@ -99,11 +103,15 @@ func Markdown(in Input) string {
 	} else {
 		fs := make([]findingView, 0, len(in.Findings))
 		for _, n := range in.Findings {
-			fs = append(fs, parseFinding(n))
+			v := parseFinding(n)
+			if st, ok := in.VerificationStates[n.ID]; ok {
+				v.Verify = st
+			}
+			fs = append(fs, v)
 		}
 		sort.SliceStable(fs, func(i, j int) bool { return sevRank[fs[i].Severity] < sevRank[fs[j].Severity] })
 		for i, f := range fs {
-			fmt.Fprintf(&b, "### %d. [%s] %s\n\n", i+1, strings.ToUpper(nz(f.Severity, "info")), nz(f.Name, nz(f.VulnClass, "未分类")))
+			fmt.Fprintf(&b, "### %d. [%s] %s %s\n\n", i+1, strings.ToUpper(nz(f.Severity, "info")), nz(f.Name, nz(f.VulnClass, "未分类")), verifyBadge(f.Verify))
 			fmt.Fprintf(&b, "%s\n\n", nz(f.Summary, ""))
 			if f.PoC != "" {
 				fmt.Fprintf(&b, "**PoC / 证据：**\n\n```\n%s\n```\n\n", f.PoC)
@@ -112,6 +120,23 @@ func Markdown(in Input) string {
 	}
 
 	return b.String()
+}
+
+// verifyBadge 把复现状态渲染成行内标记。
+//
+// 这是把“结论三要素”从提示词落到输出的一步：没有复现记录的结论，
+// 不能再和已验证的结论长得一样。
+func verifyBadge(state string) string {
+	switch state {
+	case "reproduced":
+		return "✅ 已复现"
+	case "inconclusive":
+		return "⚠️ 复现待定"
+	case "failed":
+		return "❌ 复现失败"
+	default:
+		return "⚠️ 仅单次观察（未复现）"
+	}
 }
 
 func nz(s, d string) string {
