@@ -9,7 +9,7 @@
 package scope
 
 import (
-	"net"
+	"github.com/ylh440104/ARTEX/policy"
 	"strings"
 	"sync"
 	"time"
@@ -84,29 +84,8 @@ func Snapshot() []string {
 
 // Match reports whether host (a hostname or IP literal) falls inside patterns.
 // Patterns are exact hosts, parent domains (covering subdomains), IPs, or CIDRs.
+//
+// 实现委托给 policy：匹配语义只有一处，避免 scope 与执行器/网关切点各说各话。
 func Match(host string, patterns []string) bool {
-	host = strings.ToLower(strings.TrimSpace(host))
-	if host == "" {
-		return false
-	}
-	ip := net.ParseIP(host)
-	for _, raw := range patterns {
-		p := strings.ToLower(strings.TrimSpace(raw))
-		if p == "" {
-			continue
-		}
-		if p == host {
-			return true
-		}
-		if strings.Contains(p, "/") {
-			if _, cidr, err := net.ParseCIDR(p); err == nil && ip != nil && cidr.Contains(ip) {
-				return true
-			}
-			continue
-		}
-		if !strings.Contains(p, ":") && strings.HasSuffix(host, "."+p) {
-			return true
-		}
-	}
-	return false
+	return policy.Parse(patterns).AllowsHost(host)
 }

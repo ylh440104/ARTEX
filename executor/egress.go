@@ -1,12 +1,10 @@
 package executor
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
+	"github.com/ylh440104/ARTEX/policy"
 	"os"
 	"os/exec"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,8 +45,15 @@ func (g *egressGuard) Apply(allow []string) error {
 	if g == nil {
 		return nil
 	}
-	normalised := normaliseAllow(allow)
-	key := hashList(normalised)
+	// 统一到 policy：解析/校验/规范化/Hash 都只有一处实现。
+	// 非地址条目（域名）在这里被忽略——域名由控制面先解析成 IP 再下发，
+	// 执行器只认可直接写进 iptables 的前缀。
+	set := policy.Parse(allow)
+	if rej := set.Rejected(); len(rej) > 0 {
+		fmt.Fprintf(os.Stderr, "[egress] dropped %d invalid allow entries\n", len(rej))
+	}
+	normalised := set.CIDRs()
+	key := set.Hash()
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -100,44 +105,4 @@ func (g *egressGuard) clearLocked() error {
 	}
 	g.current = ""
 	return nil
-}
-
-// normaliseAllow keeps only entries that look like an address or CIDR and
-// deduplicates them, so a scope list from the database cannot smuggle extra
-// iptables arguments into the rule set.
-func normaliseAllow(allow []string) []string {
-	seen := map[string]bool{}
-	out := make([]string, 0, len(allow))
-	for _, raw := range allow {
-		v := strings.TrimSpace(raw)
-		if v == "" || strings.ContainsAny(v, " \t\n;|&$`'\"") {
-			continue
-		}
-		// Only digits, hex, dots, colons and a single slash may appear in an
-		// address/CIDR; anything else is dropped rather than passed to iptables.
-		ok := true
-		for _, r := range v {
-			if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f' || r >= 'A' && r <= 'F' ||
-				r == '.' || r == ':' || r == '/') {
-				ok = false
-				break
-			}
-		}
-		if !ok || seen[v] {
-			continue
-		}
-		seen[v] = true
-		out = append(out, v)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func hashList(items []string) string {
-	h := sha256.New()
-	for _, v := range items {
-		h.Write([]byte(v))
-		h.Write([]byte{0})
-	}
-	return hex.EncodeToString(h.Sum(nil))
 }

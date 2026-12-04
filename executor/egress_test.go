@@ -3,26 +3,31 @@ package executor
 import (
 	"strings"
 	"testing"
+
+	"github.com/ylh440104/ARTEX/policy"
 )
 
-func TestNormaliseAllowDropsInjectors(t *testing.T) {
-	got := normaliseAllow([]string{
+// 允许清单的解析/校验已经统一到 policy 包，这里只验证执行器拿到的形态：
+// 必须是可直接拼进 iptables 的前缀，注入内容一律被丢弃。
+func TestEgressAllowlistIsSafeForIptables(t *testing.T) {
+	set := policy.Parse([]string{
 		"203.0.113.10",
 		" 203.0.113.10 ",
 		"198.51.100.0/24",
 		"evil; rm -rf /",
 		"10.0.0.1 -j ACCEPT",
-		"abc.example.com",
+		"abc.example.com", // 域名由控制面解析，执行器只认地址
 		"",
 	})
-	want := []string{"198.51.100.0/24", "203.0.113.10"}
-	if len(got) != len(want) {
+	got := set.CIDRs()
+	// 单 IP 规范化为 /32：iptables 同样接受，且语义不含糊。
+	want := []string{"198.51.100.0/24", "203.0.113.10/32"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("got %v want %v", got, want)
 	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("got %v want %v", got, want)
-		}
+	// 注入项必须出现在 rejected 里，而不是被静默“转义后使用”。
+	if len(set.Rejected()) != 2 {
+		t.Fatalf("rejected=%v", set.Rejected())
 	}
 }
 
@@ -42,7 +47,7 @@ func TestEgressGuardInstallsPolicy(t *testing.T) {
 	for _, want := range []string{
 		"--uid-owner 10001 -o lo -j ACCEPT",
 		"--uid-owner 10001 -p udp --dport 53 -j ACCEPT",
-		"--uid-owner 10001 -d 203.0.113.10 -j ACCEPT",
+		"--uid-owner 10001 -d 203.0.113.10/32 -j ACCEPT",
 		"--uid-owner 10001 -d 198.51.100.0/24 -j ACCEPT",
 	} {
 		if !strings.Contains(joined, want) {
