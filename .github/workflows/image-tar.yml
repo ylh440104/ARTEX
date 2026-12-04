@@ -56,6 +56,12 @@ jobs:
           mkdir -p dist/${GOARCH}
           go build -tags embedui -trimpath -ldflags "-s -w" -o dist/${GOARCH}/artex ./cmd/artex
 
+      # 冒烟检查要在 runner 上 docker run 这个镜像。arm64 镜像跑在 x86 runner
+      # 上必须注册 binfmt，否则 docker run 直接 exec format error（构建是能过的）。
+      - uses: docker/setup-qemu-action@v3
+        if: ${{ (inputs.arch || 'amd64') != 'amd64' }}
+        with:
+          platforms: arm64
       - uses: docker/setup-buildx-action@v3
 
       - name: build image (load into the runner)
